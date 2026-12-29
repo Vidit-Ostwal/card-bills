@@ -105,6 +105,7 @@
     - _Components: COMP-3, COMP-4_
     - _Dependencies: 2.3, 3.2_
   - [ ] 3.4 Background sync and new-bill notifications
+    - Built and scheduled; still to confirm: a full scheduled check, once the first import is done
     - _Requirements: REQ-1, REQ-6_
     - _Components: COMP-9_
     - _Dependencies: 3.2_

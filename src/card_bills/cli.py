@@ -10,7 +10,7 @@ from collections import Counter
 from datetime import date
 from pathlib import Path
 
-from . import gmail, secret_store
+from . import background, gmail, secret_store
 from .checks import from_minor
 from .db import Database
 from .mail import MailUnavailable
@@ -18,10 +18,24 @@ from .model import LocalModel, ModelUnavailable
 from .sync import AlreadyRunning, sync
 
 DATA = Path.home() / "Library/Application Support/card-bills"
-MODEL = Path(os.environ.get("CARD_BILLS_MODEL", Path(__file__).parents[2] / "models/Qwen3.5-4B-Q4_K_M.gguf"))
+MODEL_NAME = "Qwen3.5-4B-Q4_K_M.gguf"
+_places = [DATA / "models" / MODEL_NAME, Path(__file__).parents[2] / "models" / MODEL_NAME]  # installed, then project folder
+MODEL = Path(os.environ.get("CARD_BILLS_MODEL") or next((p for p in _places if p.exists()), _places[0]))
 
 
-def run_sync(since=None):
+def pdf_password(domain, last4):
+    return secret_store.get(f"pdf:{domain}:{last4 or ''}")
+
+
+def run_sync(db, since=None, progress=lambda done, total: None):
+    with LocalModel(MODEL) as model:
+        report = sync(db, gmail.GmailSource(), model, pdf_password, progress=progress, since=since)
+    db.set("gmail_disconnected", None)
+    db.set("last_problem", None)
+    return report
+
+
+def sync_and_print(since=None):
     """Prints counts only."""
     db = Database(DATA / "bills.db")
     tty = sys.stderr.isatty()
@@ -30,11 +44,7 @@ def run_sync(since=None):
         if tty or done % 25 == 0:
             print(f"checking email {done + 1} of {total}", end="\r" if tty else "\n", file=sys.stderr, flush=True)
     try:
-        with LocalModel(MODEL) as model:
-            def pdf_password(domain, last4):
-                return secret_store.get(f"pdf:{domain}:{last4 or ''}")
-            r = sync(db, gmail.GmailSource(), model, pdf_password, progress=progress, since=since)
-        db.set("gmail_disconnected", None)
+        r = run_sync(db, since, progress)
         print(f"Emails checked: {r.seen}")
         for name, n in Counter(r.results.values()).most_common():
             print(f"  {name}: {n}")
@@ -48,6 +58,28 @@ def run_sync(since=None):
         raise
     finally:
         db.close()
+
+
+def sync_in_background(db, run=run_sync, notify=background.notify):
+    """Quiet: speaks only through notifications. Problems are kept as a type name, never as email content."""
+    try:
+        report = run(db)
+    except AlreadyRunning:
+        return
+    except gmail.Disconnected:
+        if not db.get("gmail_disconnected"):  # say it once, not every 15 minutes
+            notify("Gmail is disconnected", "Card Bills cannot see new bills until you connect it again.")
+        db.set("gmail_disconnected", "1")
+        return
+    except Exception as e:  # offline or no model: the next check tries again
+        db.set("last_problem", type(e).__name__)
+        return
+    names = []
+    for b in report.new:
+        row = db.one("SELECT c.nickname, c.domain FROM bills b JOIN cards c ON c.id = b.card_id WHERE b.id = ?", b.bill_id)
+        names.append(row["nickname"] or row["domain"])
+    if names:
+        notify(*background.bill_message(names))
 
 
 class NoSecrets:
@@ -103,6 +135,9 @@ def main():
     y = sub.add_parser("sync", help="look for new bills; prints counts only")
     y.add_argument("--since", type=date.fromisoformat, metavar="YYYY-MM-DD", help="also check every email from this day on")
     sub.add_parser("bills", help="list your bills (private)")
+    y.add_argument("--background", action="store_true", help=argparse.SUPPRESS)
+    w = sub.add_parser("auto", help="check for new bills every 15 minutes")
+    w.add_argument("state", choices=["on", "off", "status"])
     o = sub.add_parser("open", help="open the web page")
     o.add_argument("--sample", action="store_true", help="use made-up bills")
     o.add_argument("--port", type=int, default=8377)
@@ -110,7 +145,20 @@ def main():
     a = ap.parse_args()
     try:
         if a.command == "sync":
-            return run_sync(a.since)
+            if a.background:
+                db = Database(DATA / "bills.db")
+                try:
+                    return sync_in_background(db)
+                finally:
+                    db.close()
+            return sync_and_print(a.since)
+        if a.command == "auto":
+            if a.state == "on":
+                background.turn_on(MODEL)
+            elif a.state == "off":
+                background.turn_off()
+            print("Automatic checks are " + ("on, every 15 minutes." if background.is_on() else "off."))
+            return
         if a.command == "open":
             return open_page(a.sample, a.port, not a.no_browser)
         if a.command == "bills":
@@ -121,7 +169,7 @@ def main():
         count, readable = gmail.check()
     except AlreadyRunning:
         sys.exit("Another check is already running.")
-    except (gmail.Disconnected, MailUnavailable, ModelUnavailable, RuntimeError, ValueError, OSError) as e:
+    except (gmail.Disconnected, MailUnavailable, ModelUnavailable, background.CannotSchedule, RuntimeError, ValueError, OSError) as e:
         sys.exit(f"Not working: {e}")
     print(f"Gmail works. Emails mentioning a credit card in the last 90 days: {count}{'+' if count == 500 else ''}")
     print("Opening a full email: " + ("works" if readable else "not tested, nothing found" if not count else "FAILED"))
