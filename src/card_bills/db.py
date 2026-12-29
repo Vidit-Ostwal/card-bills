@@ -54,6 +54,15 @@ CREATE TABLE processed_emails (
     processed_at TEXT NOT NULL
 );
 CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+""", """
+CREATE TABLE evidence (
+    bill_id INTEGER NOT NULL REFERENCES bills(id) ON DELETE CASCADE,
+    field TEXT NOT NULL,              -- card, total_due, minimum_due, due_date; 'checked' when the search is done
+    source TEXT,                      -- email or PDF
+    quote TEXT,
+    written TEXT,                     -- the value exactly as the quote has it
+    PRIMARY KEY (bill_id, field)
+);
 """]
 
 

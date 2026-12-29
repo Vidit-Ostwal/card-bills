@@ -16,6 +16,17 @@
 {% if asks %}<ul class="asks">{% for q in asks %}<li>{{ QUESTIONS.get(q, 'Please check this bill.') }}</li>{% endfor %}</ul>{% endif %}
 {% if 'new_sender' in b.questions %}<p class="ask-line">You have not confirmed {{ b.domain }} as your card issuer. <a href="/review">Confirm it</a></p>{% endif %}
 
+{% if proof %}
+<h2>Where the details came from</h2>
+<dl class="proof">
+{% for x in proof %}
+  <dt>{{ x.label }}</dt>
+  <dd><strong>{{ x.value }}</strong>
+    {% if x.note %}<p>{{ x.note }}</p>{% else %}<blockquote>{{ x.before }}<mark>{{ x.written }}</mark>{{ x.after }}</blockquote>{% if x.source == 'PDF' %}<p>From the attached PDF</p>{% endif %}{% endif %}</dd>
+{% endfor %}
+</dl>
+{% endif %}
+
 <h2>The email</h2>
 <dl>
   <dt>From</dt><dd>{{ b.domain }}</dd>

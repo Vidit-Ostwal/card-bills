@@ -3,7 +3,7 @@ import fcntl
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 
-from . import checks
+from . import checks, evidence
 from .db import now
 from .mail import MessageGone, parse
 from .model import Amount
@@ -77,6 +77,7 @@ def sync(db, source, model, pdf_passwords=lambda domain, last4: [], notify=lambd
             for bill in bills:
                 report.new.append(bill)
                 notify(bill)
+        _add_missing_evidence(db, source, pdf_passwords)
         db.set("mail_cursor", cursor)
         db.set("last_sync", now())
     return report
@@ -114,11 +115,15 @@ def _one_email(db, source, model, message_id, pdf_passwords):
     if not item.is_bill:
         return _skip(db, message_id, "not_bill")
     text, pdf_problem = f"{mail.subject}\n{mail.text}", None
+    sources = [("email", text)]
     if mail.pdfs:  # an amount or date that is not in the email must not stop us from reading the PDF
         checks.keep_only_found(item, text)
     enough = item.has_total and item.due_date
     if mail.pdfs and not (enough and item.card_last4):
-        item, text, pdf_problem = _read_pdfs(model, mail, item, text, received, pdf_passwords)
+        item, pdf_text, pdf_problem = _read_pdfs(model, mail, item, received, pdf_passwords)
+        if pdf_text:
+            sources.append(("PDF", pdf_text))
+            text = f"{text}\n{pdf_text}"
         if enough:
             pdf_problem = None  # only the card number was wanted, and the bill is usable without it
     checks.drop_invented(item, text)
@@ -126,19 +131,38 @@ def _one_email(db, source, model, message_id, pdf_passwords):
     if db.sender_state(mail.domain) == "new":
         reasons.append("new_sender")
     with db.transaction():
-        new = _save(db, message_id, mail, item, raw.received, reasons)
+        new = _save(db, message_id, mail, item, raw.received, reasons, sources)
         result = "bill" if new else "repeat"
         db.record_email(message_id, result, mail.sender, mail.subject)
     return result, new
 
 
-def _read_pdfs(model, mail, item, text, received, pdf_passwords):
+def _open_pdf(data, passwords):
+    for password in [*passwords, None]:
+        status, content = read_pdf(data, password)
+        if status != "locked":
+            break
+    return status, content
+
+
+def _add_missing_evidence(db, source, pdf_passwords):
+    """For bills saved before quotes existed. Fetches the email again, but does not need the model."""
+    for b in db.all("SELECT b.id, b.source_id, c.domain, c.last4 FROM bills b JOIN cards c ON c.id = b.card_id "
+                    "WHERE NOT EXISTS (SELECT 1 FROM evidence WHERE bill_id = b.id AND field = 'checked')"):
+        try:
+            mail = parse(source.fetch(b["source_id"]).raw)
+            sources = [("email", f"{mail.subject}\n{mail.text}")]
+            sources += [("PDF", _open_pdf(d, pdf_passwords(b["domain"], b["last4"]))[1]) for d in mail.pdfs]
+        except (MessageGone, ValueError, LookupError):
+            sources = []
+        with db.transaction():
+            evidence.record(db, b["id"], sources, finished=True)
+
+
+def _read_pdfs(model, mail, item, received, pdf_passwords):
     problem = None
     for data in mail.pdfs:
-        for password in [*pdf_passwords(mail.domain, item.card_last4), None]:
-            status, content = read_pdf(data, password)
-            if status != "locked":
-                break
+        status, content = _open_pdf(data, pdf_passwords(mail.domain, item.card_last4))
         if status != "ok":
             problem = problem or f"pdf_{status}"
             continue
@@ -150,11 +174,11 @@ def _read_pdfs(model, mail, item, text, received, pdf_passwords):
             got.amounts = item.amounts
         for k in ("card_last4", "statement_date", "due_date"):
             setattr(got, k, getattr(item, k) or getattr(got, k))
-        return got, f"{text}\n{content}", None
-    return item, text, problem
+        return got, content, None
+    return item, "", problem
 
 
-def _save(db, message_id, mail, item, received, reasons):
+def _save(db, message_id, mail, item, received, reasons, sources):
     """Save each currency as its own bill. Returns only the bills that are new."""
     card_id = db.card(mail.domain, item.card_last4)
     db.move_bills(message_id, card_id)
@@ -181,5 +205,6 @@ def _save(db, message_id, mail, item, received, reasons):
             new.append(NewBill(bill_id, mail.domain, item.card_last4, bool(reasons)))
         for reason in ask:
             db.ask_user(message_id, bill_id, reason)
+        evidence.record(db, bill_id, sources, finished=True)
         db.settle_reviews(bill_id)
     return new

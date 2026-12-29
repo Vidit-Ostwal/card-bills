@@ -210,10 +210,10 @@ def test_failed_migration_changes_nothing_and_leaves_a_backup(tmp_path, monkeypa
     with pytest.raises(sqlite3.Error):
         Database(path)
     con = sqlite3.connect(path)
-    assert con.execute("PRAGMA user_version").fetchone()[0] == 1
+    assert con.execute("PRAGMA user_version").fetchone()[0] == len(dbmod.MIGRATIONS) - 1
     assert not con.execute("SELECT 1 FROM sqlite_master WHERE name = 'extra'").fetchone()
     con.close()
-    assert (tmp_path / "x.v1.bak").exists()
+    assert (tmp_path / "x.v2.bak").exists()
 
 
 def test_deleted_email_is_skipped(db, mail):

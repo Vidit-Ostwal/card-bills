@@ -30,39 +30,58 @@ def to_minor(value, currency):
     return int(minor)
 
 
+def number_spans(text):
+    """(start, end, values) for every number, read both as 1,234.50 and as 1.234,50."""
+    out = []
+    for pattern in (_NUMBER, _SPACED):
+        for m in pattern.finditer(text):
+            written = m.group().rstrip(".,'")
+            token = re.sub(r"[ \u00a0\u202f']", "", written)
+            values = set()
+            for form in (token.replace(",", ""), token.replace(".", "").replace(",", ".")):
+                try:
+                    values.add(Decimal(form))
+                except InvalidOperation:
+                    pass
+            out.append((m.start(), m.start() + len(written), values))
+    return out
+
+
 def numbers_in(text):
-    """Every number in the text, read both as 1,234.50 and as 1.234,50."""
-    found = set()
-    for token in _NUMBER.findall(text) + _SPACED.findall(text):
-        token = re.sub(r"[ \u00a0\u202f']", "", token).strip(".,")
-        for form in (token.replace(",", ""), token.replace(".", "").replace(",", ".")):
-            try:
-                found.add(Decimal(form))
-            except InvalidOperation:
-                pass
-    return found
+    return set().union(*(values for _, _, values in number_spans(text)))
 
 
-def date_in(iso, text):
+def date_span(iso, text):
+    """Where a date is written in the text, in any common form."""
     try:
         d = date.fromisoformat(iso)
     except ValueError:
-        return False
-    low = " ".join(text.lower().split())
+        return None
     days = {str(d.day), f"{d.day:02}"}
     months = {str(d.month), f"{d.month:02}"}
     names = {d.strftime("%B").lower(), d.strftime("%b").lower()} | ({"sept"} if d.month == 9 else set())
     forms = {f"{a}{s}{b}" for x in days for y in months for a, b in ((x, y), (y, x)) for s in "/-."}
     forms |= {f"{x}{o}{s}{n}" for x in days for o in ("", "st", "nd", "rd", "th") for s in (" ", "-", "/", " of ") for n in names}
     forms |= {f"{n}{s}{x}" for x in days for n in names for s in (" ", "-", ". ")}
-    return any(re.search(rf"(?<!\d){re.escape(f)}(?!\d)", low) for f in forms)
+    either = "|".join(re.escape(f) for f in sorted(forms, key=len, reverse=True))
+    m = re.search(rf"(?<!\d)(?:{either})(?!\d)(?:[a-z]*,?[ /.-]*{d.year}|[/.-]{d.year % 100:02}(?!\d))?", text, re.I)
+    return m and m.span()
+
+
+def date_in(iso, text):
+    return bool(date_span(iso, " ".join(text.split())))
+
+
+def card_span(digits, text):
+    if len(digits) >= 4:
+        m = re.search(rf"{digits}(?!\d)", text)
+    else:  # Two digits appear everywhere, so they must follow hidden digits or the word "ending".
+        m = re.search(rf"(?:[Xx*•●∙·#][ -]?|\bend(?:ing|s)?\b[^\d\n]{{0,15}})(?P<n>{digits})(?!\d)", text)
+    return m and m.span("n" if len(digits) < 4 else 0)
 
 
 def card_in(digits, text):
-    if len(digits) >= 4:
-        return bool(re.search(rf"{digits}(?!\d)", text))
-    # Two digits appear everywhere, so they must follow hidden digits or the word "ending".
-    return bool(re.search(rf"(?:[Xx*•●∙·#][ -]?|\bend(?:ing|s)?\b[^\d\n]{{0,15}}){digits}(?!\d)", text))
+    return bool(card_span(digits, text))
 
 
 def drop_invented(item, text):

@@ -159,6 +159,7 @@ def sync(db, source, model, pdf_password, notify) -> Report: ...  # joins the st
 |---|---|
 | cards | id, sender domain, last4, nickname |
 | bills | id, card_id, currency, total_due, minimum_due, statement_date, due_date, received_at, marked_paid_at, source_id |
+| evidence | bill_id, field, source (email or PDF), quote of about 160 characters at most, value as written |
 | senders | domain, state (confirmed, rejected), decided_at |
 | corrections | bill_id, field, value; also marks bills the user removed |
 | processed_emails | message_id (unique), result, attempts, processed_at; sender and subject only for bills |

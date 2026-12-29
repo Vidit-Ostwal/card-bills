@@ -196,7 +196,19 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today, setu
         shown = values or {
             "currency": b.currency or "INR", "due_date": b.due_date.isoformat() if b.due_date else "",
             **{k: "" if getattr(b, k) is None else str(from_minor(getattr(b, k), b.currency)) for k in ("total_due", "minimum_due")}}
-        return "bill.html", {"b": b, "values": shown, "error": error}, 422 if error else 200
+        fixed = {r["field"] for r in db.all("SELECT field FROM corrections WHERE bill_id = ?", b.id)}
+        proof = []
+        saved = {r["field"]: r for r in db.all("SELECT * FROM evidence WHERE bill_id = ?", b.id)}
+        for field, label, value in (("total_due", "Total due", B.money(b.total_due, b.currency)), ("minimum_due", "Minimum due", B.money(b.minimum_due, b.currency)),
+                                    ("due_date", "Due date", day(b.due_date)), ("card", "Card", b.last4 or None)):
+            if value and field in fixed:
+                proof.append({"label": label, "value": value, "note": "You entered this."})
+            elif value and field in saved:
+                before, _, after = saved[field]["quote"].partition(saved[field]["written"])
+                proof.append({"label": label, "value": value, "source": saved[field]["source"], "before": before, "written": saved[field]["written"], "after": after})
+            elif value and "checked" in saved:
+                proof.append({"label": label, "value": value, "note": "This was not found in the email. Please check it."})
+        return "bill.html", {"b": b, "proof": proof, "values": shown, "error": error}, 422 if error else 200
 
     def review(request, db):
         every = B.load(db)
@@ -374,7 +386,7 @@ def erase_everything(db, secret_store):
         secret_store.delete(f"pdf:{r['domain']}")
     secret_store.delete("gmail-token")
     with db.transaction():
-        for table in ("review_items", "corrections", "bills", "cards", "senders", "processed_emails", "settings"):
+        for table in ("evidence", "review_items", "corrections", "bills", "cards", "senders", "processed_emails", "settings"):
             db.con.execute(f"DELETE FROM {table}")
     db.con.execute("VACUUM")
     db.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")

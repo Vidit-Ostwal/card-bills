@@ -1,6 +1,9 @@
 """Made-up bills, dated around today, for trying the app before connecting Gmail."""
 from datetime import date, timedelta
+from decimal import Decimal
 
+from . import evidence
+from .checks import from_minor
 from .db import now
 
 
@@ -20,6 +23,11 @@ def fill(db, today=None):
                            statement_date=(arrived - timedelta(days=1)).isoformat(), due_date=due.isoformat() if total else None)
         if paid:
             db.con.execute("UPDATE bills SET marked_paid_at = ? WHERE id = ?", (now(), bill))
+        if total:
+            def written(v):
+                return f"{'Rs' if currency == 'INR' else '$'} {Decimal(from_minor(v, currency)):,.2f}"
+            evidence.record(db, bill, [("email", f"Statement for your card ending {last4}\nTotal amount due: {written(total)}\n"
+                                                 f"Minimum amount due: {written(minimum)}\nPlease pay by {due.day} {due:%B %Y} to avoid charges.")], True)
         for r in reasons:
             db.ask_user(source, bill, r)
     with db.transaction():

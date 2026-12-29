@@ -89,8 +89,9 @@
     - _Requirements: REQ-8, REQ-9_
     - _Components: COMP-6_
     - _Dependencies: 2.2_
-  - [ ] 2.5 Show the exact line of the email behind each value
-    - For now, each bill links to its email in Gmail
+  - [x] 2.5 Show the exact line of the email behind each value
+    - Code finds the line, not the model, so a quote cannot be made up
+    - Bills saved earlier get their quotes at the next check, without running the model
     - _Requirements: REQ-2_
     - _Components: COMP-4, COMP-6_
     - _Dependencies: 2.2_
