@@ -5,8 +5,9 @@
 #   3. opens the setup page in your browser
 set -eu
 
-# Where the published app lives. Empty until the project is on GitHub.
-PUBLISHED=""
+# The published app. An archive, because a new Mac does not have git.
+PUBLISHED="card-bills @ https://github.com/Vidit-Ostwal/card-bills/archive/refs/heads/main.tar.gz"
+PATH="$PATH:/usr/bin:/bin:/usr/sbin:/sbin"
 UV_VERSION="0.13.8"
 DATA="$HOME/Library/Application Support/card-bills"
 
@@ -19,12 +20,13 @@ main() {
     [ "$(sw_vers -productVersion | cut -d. -f1)" -ge 14 ] || stop "Card Bills needs macOS 14 or later."
     [ "$(id -u)" != 0 ] || stop "run this without sudo."
 
-    source="${CARD_BILLS_SOURCE:-$PUBLISHED}"
-    here=$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)
-    if [ -z "$source" ] && [ -f "$here/src/card_bills/setup.py" ]; then
-        source="$here"
+    # Run from a copy of the project, it installs that copy. Run through curl, it installs the published app.
+    source="${CARD_BILLS_SOURCE:-}"
+    if [ -z "$source" ] && [ -f "$0" ]; then
+        here=$(cd "$(dirname "$0")" && pwd)
+        [ ! -f "$here/src/card_bills/setup.py" ] || source="$here"
     fi
-    [ -n "$source" ] || stop "no download address is set yet. Run install.sh from the project folder."
+    source="${source:-$PUBLISHED}"
 
     uv=$(command -v uv || true)
     if [ -z "$uv" ]; then

@@ -133,7 +133,7 @@
 
   - [x] 4.1 Install command and system check
     - `install.sh`; tested in an empty home folder without Homebrew or uv
-    - Before launch: set `PUBLISHED` in it to the GitHub address
+    - Before launch: make the GitHub project public, then test the `curl` command
     - _Requirements: REQ-8_
     - _Components: COMP-7_
     - _Dependencies: 2.4_
@@ -146,8 +146,7 @@
     - _Requirements: REQ-5, REQ-8_
     - _Components: COMP-6, COMP-7_
     - _Dependencies: 3.4, 4.1_
-  - [ ] 4.4 Doctor, update, uninstall and delete all data
-    - Done: delete all data, in Settings
+  - [x] 4.4 Doctor, update, uninstall and delete all data
     - _Requirements: REQ-7, REQ-8_
     - _Components: COMP-7, COMP-9_
     - _Dependencies: 4.1_

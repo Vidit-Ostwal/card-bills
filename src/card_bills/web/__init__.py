@@ -385,10 +385,12 @@ def erase_everything(db, secret_store):
         secret_store.delete(f"pdf:{r['domain']}:{r['last4']}")
         secret_store.delete(f"pdf:{r['domain']}")
     secret_store.delete("gmail-token")
+    if hasattr(secret_store, "delete_all"):  # the real keychain
+        secret_store.delete_all()
     with db.transaction():
         for table in ("evidence", "review_items", "corrections", "bills", "cards", "senders", "processed_emails", "settings"):
             db.con.execute(f"DELETE FROM {table}")
     db.con.execute("VACUUM")
     db.con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
-    for backup in db.path.parent.glob(f"{db.path.stem}.v*.bak"):
+    for backup in db.path.parent.glob(f"{db.path.stem}.*.bak"):
         backup.unlink()

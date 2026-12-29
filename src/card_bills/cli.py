@@ -8,9 +8,10 @@ import urllib.request
 import webbrowser
 from collections import Counter
 from datetime import date
+from importlib.metadata import version
 from pathlib import Path
 
-from . import background, gmail, secret_store
+from . import background, care, gmail, secret_store
 from .checks import from_minor
 from .db import Database
 from .mail import MailUnavailable
@@ -106,7 +107,7 @@ def open_page(sample=False, port=8377, browser=True, start="/", idle_minutes=Non
         print(f"Card Bills is already open at {url}")
         return webbrowser.open(url) if browser else None
     Database(DATA / "bills.db").close()  # create or update it before the first page
-    with socket.socket() as s:
+    with care.page_open(DATA) as asked_to_stop, socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
@@ -120,12 +121,14 @@ def open_page(sample=False, port=8377, browser=True, start="/", idle_minutes=Non
         print(f"Card Bills is at {url}\nPress Control-C to stop.", flush=True)
         if browser:
             threading.Timer(0.8, webbrowser.open, [url]).start()
-        if idle_minutes:
-            def stop_when_idle():
-                while time.monotonic() - app.last_used < idle_minutes * 60 or setup.downloading or setup.connecting:
-                    time.sleep(20)
-                server.should_exit = True
-            threading.Thread(target=stop_when_idle, daemon=True).start()
+
+        def watch():
+            def idle():
+                return idle_minutes and time.monotonic() - app.last_used > idle_minutes * 60 and not (setup.downloading or setup.connecting)
+            while not (asked_to_stop() or idle()):
+                time.sleep(1)
+            server.should_exit = True
+        threading.Thread(target=watch, daemon=True).start()
         server.run(sockets=[s])
 
 
@@ -146,6 +149,7 @@ def show_bills():
 
 def main():
     ap = argparse.ArgumentParser(prog="card-bills")
+    ap.add_argument("--version", action="version", version=version("card-bills"))
     sub = ap.add_subparsers(dest="command", required=True)
     c = sub.add_parser("gmail-connect", help="sign in to Gmail with read-only access")
     c.add_argument("client_file", help="the JSON file downloaded from Google")
@@ -162,8 +166,18 @@ def main():
     o.add_argument("--no-browser", action="store_true")
     o.add_argument("--quit-when-idle", action="store_true", help=argparse.SUPPRESS)
     sub.add_parser("setup", help="set up Card Bills in the browser")
+    sub.add_parser("doctor", help="find problems; prints nothing private")
+    sub.add_parser("update", help="install the newest version")
+    u = sub.add_parser("uninstall", help="remove Card Bills and its data")
+    u.add_argument("--keep-data", action="store_true", help="keep your bills, PDF passwords and Gmail login")
     a = ap.parse_args()
     try:
+        if a.command == "doctor":
+            sys.exit(1 if care.doctor() else 0)
+        if a.command == "update":
+            sys.exit(care.update())
+        if a.command == "uninstall":
+            return care.uninstall(a.keep_data)
         if a.command == "sync":
             if a.background:
                 db = Database(DATA / "bills.db")

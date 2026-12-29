@@ -2,6 +2,7 @@
 import os
 import plistlib
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -94,3 +95,13 @@ def make_app(program, folder=Path.home() / "Applications"):
     run.write_text(f"#!/bin/sh\nexec {shlex.quote(str(program))} open --quit-when-idle\n")
     run.chmod(0o755)
     return app
+
+
+def remove_app(folder=Path.home() / "Applications"):
+    app = folder / "Card Bills.app"
+    try:
+        info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
+    except (OSError, plistlib.InvalidFileException):
+        return
+    if info.get("CFBundleIdentifier") == "io.github.card-bills":  # not another app with the same name
+        shutil.rmtree(app)
