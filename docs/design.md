@@ -73,7 +73,7 @@ llama-server starts only when there is something to process, and stops afterward
 Inside the model step, a grammar forces compact JSON with short names and "" for missing values; the
 app then converts it to the form above, with null for missing. Code finds the evidence text by
 locating each value in the source. A statement date that is not in the text, or equals the due date,
-is dropped. Test results: `evals/RESULTS.md`.
+is dropped. Test results: `docs/model-tests.md`.
 
 Known gap: if an email shows several balances, the model may pick the wrong one, and validation
 cannot tell. Open question: how to flag these for review.

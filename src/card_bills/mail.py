@@ -1,4 +1,5 @@
 """Turns a raw email into text and PDFs, and checks that it really came from its sender."""
+import re
 from dataclasses import dataclass
 from datetime import date
 from email import message_from_bytes, policy
@@ -94,7 +95,11 @@ def _is_authentic(message, domain):
     headers = message.get_all("Authentication-Results") or []
     if not headers or not domain:
         return False
-    parts = [" ".join(str(p).split()).lower() for p in str(headers[0]).split(";")]
+    # A quoted address may contain ";" and so imitate a result. Drop harmless quotes, refuse the rest.
+    header = re.sub(r'"[^"\\;()\s]*"', "", str(headers[0]))
+    if '"' in header or "\\" in header:
+        return False
+    parts = [" ".join(p.split()).lower() for p in header.split(";")]
     if parts[0].split()[:1] != ["mx.google.com"]:
         return False
     for part in parts[1:]:

@@ -2,7 +2,7 @@
 name = "card-bills"
 version = "0.1.0"
 description = "Finds new credit card bills in your email, on your own computer"
-readme = "README.md"
+readme = "docs/README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.12"

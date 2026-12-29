@@ -29,7 +29,7 @@
     - _Components: COMP-3, COMP-8_
     - _Dependencies: none_
   - [x] 0.2 Measure Qwen3.5-4B on them
-    - Done: 28 of 28 bills found; see `evals/RESULTS.md`
+    - Done: 28 of 28 bills found; see `docs/model-tests.md`
     - Test both steps: finding likely bills from previews, then reading values
     - Report bills missed, false bills, accuracy per field, time and memory
     - Compare another model if below target
@@ -122,7 +122,7 @@
   - [ ] 3.5 Reduce the bills that need checking by hand
     - First import: 25 of 37 bills have a question besides the sender
     - Card number 23 (14 missing, 9 not in the email), total 7, due date 7, locked PDF 6
-    - Also: emails that show several balances (b13 in `evals/RESULTS.md`)
+    - Also: emails that show several balances (b13 in `docs/model-tests.md`)
     - Card numbers fixed: 2 to 6 digits, none, or only in the PDF. Invented numbers are dropped
     - Still to do: re-read the 23 real emails, and look at the 4 that show 4 digits
     - _Requirements: REQ-3, REQ-4_
@@ -158,7 +158,9 @@
     - _Requirements: REQ-8, REQ-9_
     - _Components: COMP-7, COMP-8_
     - _Dependencies: 4.3_
-  - [ ] 5.2 Network, security and git-history checks
+  - [x] 5.2 Network, security and git-history checks
+    - 30 December 2026: all samples pass with the internet blocked; reading Gmail contacts only Google;
+      no private data in history; no known vulnerabilities. Fixed: a crafted address could imitate a verified sender
     - _Requirements: REQ-7_
     - _Components: COMP-6_
     - _Dependencies: 4.4_

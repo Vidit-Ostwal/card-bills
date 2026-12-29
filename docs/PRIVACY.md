@@ -43,7 +43,8 @@ updates the app keeps a copy of the database in the same folder.
 These services can see your internet address, as with any download. Only Google is involved with your
 email, and it already has it. The Google app you create belongs to you.
 
-The web page works only on your own Mac and loads nothing from the internet. Notifications name the card
+The web page works only on your own Mac and loads nothing from the internet. If other people are logged in
+to the same Mac with their own accounts, they could open it while it is running. Notifications name the card
 or sender but never the amount, because they can appear on a locked screen.
 
 ## How to delete everything

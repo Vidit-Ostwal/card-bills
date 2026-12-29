@@ -53,3 +53,18 @@ def test_pdf_states():
     assert "Total 500" in read_pdf(locked, "secret")[1]
     assert read_pdf(b"not a pdf") == ("unreadable", "")
     assert read_pdf(make_pdf(" ")) == ("unreadable", "")  # like a scanned page
+
+
+@pytest.mark.parametrize("header", [
+    'mx.google.com; spf=pass (google.com: domain of "x; dmarc=pass header.from=bank.example"@evil.example designates 1.2.3.4) smtp.mailfrom="x; dmarc=pass header.from=bank.example"@evil.example',
+    'mx.google.com; dkim=pass header.i="x; dmarc=pass header.from=bank.example"@evil.example',
+    'mx.google.com; spf=pass smtp.mailfrom=x\\; dmarc=pass header.from=bank.example',
+])
+def test_quoted_address_cannot_imitate_a_result(header):
+    raw = f"Authentication-Results: {header}\nFrom: Bank <a@bank.example>\nSubject: s\n\nbody".encode()
+    assert not parse(raw).authentic
+
+
+def test_quoted_signature_is_normal():
+    header = 'mx.google.com; dkim=pass header.i=@bank.example header.s=k1 header.b="aB+/c="; spf=pass smtp.mailfrom="b+1-x=me.example@bank.example"'
+    assert parse(f"Authentication-Results: {header}\nFrom: a@bank.example\n\nbody".encode()).authentic
