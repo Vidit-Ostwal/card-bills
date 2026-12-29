@@ -82,6 +82,9 @@ Validation compares normalised values, so `12,500.00` matches
 `12500.00`, and `20 Dec 2026` matches `2026-12-20`.
 
 ### Is this bill new?
+0. Card numbers are kept as the bank shows them, from 2 to 6 digits. `XX21` and `4821` from one sender
+   are the same card if only one card fits. A number that is not in the text is dropped, and a bill
+   without one is fine.
 1. Same card, currency and due date as a saved bill: it is a repeat. Keep the first amounts,
    because a later reminder may show a reduced balance.
 2. Otherwise, save it as a new bill.

@@ -17,7 +17,7 @@ READ_PROMPT = """You read one email, and sometimes its PDF, and copy out credit 
 is_bill: true only if the card issuer is telling the card holder about their own credit card statement, bill \
 or an upcoming credit card payment. A notice that a card statement is ready, online or attached is still a bill, even without any amounts, and even if the email also contains offers. It is false for \
 payment receipts, purchase alerts, refunds, offers, loans, utility bills, insurance, pay later accounts and articles.
-last4: last 4 digits of the card.
+last4: the last digits of the card number, exactly as shown. Usually 4 digits, but some banks show only 2, or 5. Never add digits. Not an account, customer or reference number.
 amounts: one entry per currency. Always give at least one; leave total and min as "" if no bill amount is given.
   cur: ISO code. Rs and ₹ are INR. If no currency is written, use INR.
   total: the full amount billed on this statement. Not the current balance, credit limit or purchases.
@@ -35,7 +35,7 @@ READ_GRAMMAR = r'''
 root   ::= "{\"is_bill\":" ("true" | "false") ",\"last4\":" last4 ",\"amounts\":[" amount ("," amount)? ("," amount)? "],\"statement_date\":" date ",\"due\":" date "}"
 amount ::= "{\"cur\":\"" [A-Z] [A-Z] [A-Z] "\",\"total\":" money ",\"min\":" money "}"
 money  ::= "\"" ("-"? [0-9]{1,9} ("." [0-9]{1,2})?)? "\""
-last4  ::= "\"" ([0-9]{4})? "\""
+last4  ::= "\"" ([0-9]{2,6})? "\""
 date   ::= "\"" ([0-9]{4} "-" [0-9]{2} "-" [0-9]{2})? "\""
 '''
 

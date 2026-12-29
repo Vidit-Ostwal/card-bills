@@ -112,7 +112,7 @@ def test_pdf_password_goes_to_the_keychain_and_queues_the_email(world):
     client, db, secrets = world
     b = bill(db, "7415")
     post(client, f"/bill/{b.id}/password", password="hunter2")
-    assert secrets == {"pdf:calder.example:7415": "hunter2"}
+    assert secrets == {"pdf:calder.example:7415": "hunter2", "pdf:calder.example": "hunter2"}
     assert db.one("SELECT result FROM processed_emails WHERE message_id = ?", b.source_id)["result"] == "retry"
     assert b"hunter2" not in db.path.read_bytes()
 

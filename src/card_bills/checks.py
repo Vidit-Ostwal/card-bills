@@ -58,19 +58,32 @@ def date_in(iso, text):
     return any(re.search(rf"(?<!\d){re.escape(f)}(?!\d)", low) for f in forms)
 
 
-def drop_invented_statement_date(item, text):
-    """It only decides the month, so remove it when it is not in the text or repeats the due date."""
+def card_in(digits, text):
+    if len(digits) >= 4:
+        return bool(re.search(rf"{digits}(?!\d)", text))
+    # Two digits appear everywhere, so they must follow hidden digits or the word "ending".
+    return bool(re.search(rf"(?:[Xx*•●∙·#][ -]?|\bend(?:ing|s)?\b[^\d\n]{{0,15}}){digits}(?!\d)", text))
+
+
+def drop_invented(item, text):
+    """Remove a card number or statement date that is not in the text. A bill is still useful without them,
+    and some banks never give a card number, so this raises no question."""
+    if item.card_last4 and not card_in(item.card_last4, text):
+        item.card_last4 = None
     if item.statement_date and (item.statement_date == item.due_date or not date_in(item.statement_date, text)):
         item.statement_date = None
+
+
+def keep_only_found(item, text):
+    present = numbers_in(text)
+    item.amounts = [a for a in item.amounts if a.total_due and abs(Decimal(a.total_due)) in present]
+    if item.due_date and not date_in(item.due_date, text):
+        item.due_date = None
 
 
 def problems(item, text, received):
     """Reasons a person should look at this bill. An empty list means it passed."""
     out = []
-    if not item.card_last4:
-        out.append("missing_card")
-    elif not re.search(rf"{item.card_last4}(?!\d)", text):
-        out.append("card_not_in_text")
     if not item.has_total:
         out.append("missing_total")
     present = numbers_in(text)

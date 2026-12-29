@@ -51,7 +51,7 @@ def only_one(lock_path):
         yield
 
 
-def sync(db, source, model, pdf_password=lambda domain, last4: None, notify=lambda bill: None,
+def sync(db, source, model, pdf_passwords=lambda domain, last4: [], notify=lambda bill: None,
          progress=lambda done, total: None, since=None):
     """model needs is_likely_bill() and read(). ModelUnavailable stops the sync and keeps the cursor,
     so the same emails are tried again next time. since also checks every email from that day on."""
@@ -67,7 +67,7 @@ def sync(db, source, model, pdf_password=lambda domain, last4: None, notify=lamb
             progress(report.seen, len(todo))
             report.seen += 1
             try:
-                result, bills = _one_email(db, source, model, message_id, pdf_password)
+                result, bills = _one_email(db, source, model, message_id, pdf_passwords)
             except MessageGone:
                 result, bills = _skip(db, message_id, "gone")
             except (ValueError, LookupError, ArithmeticError) as e:  # this email is the problem
@@ -98,7 +98,7 @@ def _skip(db, message_id, result):
     return result, []
 
 
-def _one_email(db, source, model, message_id, pdf_password):
+def _one_email(db, source, model, message_id, pdf_passwords):
     p = source.preview(message_id)
     if not model.is_likely_bill(p.sender, p.subject, p.snippet):
         return _skip(db, message_id, "not_bill")
@@ -114,9 +114,14 @@ def _one_email(db, source, model, message_id, pdf_password):
     if not item.is_bill:
         return _skip(db, message_id, "not_bill")
     text, pdf_problem = f"{mail.subject}\n{mail.text}", None
-    if mail.pdfs and not (item.has_total and item.due_date):
-        item, text, pdf_problem = _read_pdfs(model, mail, item, text, received, pdf_password)
-    checks.drop_invented_statement_date(item, text)
+    if mail.pdfs:  # an amount or date that is not in the email must not stop us from reading the PDF
+        checks.keep_only_found(item, text)
+    enough = item.has_total and item.due_date
+    if mail.pdfs and not (enough and item.card_last4):
+        item, text, pdf_problem = _read_pdfs(model, mail, item, text, received, pdf_passwords)
+        if enough:
+            pdf_problem = None  # only the card number was wanted, and the bill is usable without it
+    checks.drop_invented(item, text)
     reasons = checks.problems(item, text, raw.received) + ([pdf_problem] if pdf_problem else [])
     if db.sender_state(mail.domain) == "new":
         reasons.append("new_sender")
@@ -127,10 +132,13 @@ def _one_email(db, source, model, message_id, pdf_password):
     return result, new
 
 
-def _read_pdfs(model, mail, item, text, received, pdf_password):
+def _read_pdfs(model, mail, item, text, received, pdf_passwords):
     problem = None
     for data in mail.pdfs:
-        status, content = read_pdf(data, pdf_password(mail.domain, item.card_last4))
+        for password in [*pdf_passwords(mail.domain, item.card_last4), None]:
+            status, content = read_pdf(data, password)
+            if status != "locked":
+                break
         if status != "ok":
             problem = problem or f"pdf_{status}"
             continue
@@ -138,8 +146,10 @@ def _read_pdfs(model, mail, item, text, received, pdf_password):
         if not got.has_total:
             continue  # another document, such as terms and conditions
         got.is_bill = True  # already decided from the email
+        if item.has_total:  # the email's own amounts come first
+            got.amounts = item.amounts
         for k in ("card_last4", "statement_date", "due_date"):
-            setattr(got, k, getattr(got, k) or getattr(item, k))
+            setattr(got, k, getattr(item, k) or getattr(got, k))
         return got, f"{text}\n{content}", None
     return item, text, problem
 
@@ -147,6 +157,9 @@ def _read_pdfs(model, mail, item, text, received, pdf_password):
 def _save(db, message_id, mail, item, received, reasons):
     """Save each currency as its own bill. Returns only the bills that are new."""
     card_id = db.card(mail.domain, item.card_last4)
+    db.move_bills(message_id, card_id)
+    # Reading an email again asks its questions afresh. Questions the user answered stay answered.
+    db.con.execute("DELETE FROM review_items WHERE source_id = ? AND resolved_at IS NULL AND reason != 'new_sender'", (message_id,))
     new = []
     for a in item.amounts or [Amount(None, None, None)]:
         values = dict(currency=a.currency, total_due=checks.to_minor(a.total_due, a.currency),
@@ -158,7 +171,10 @@ def _save(db, message_id, mail, item, received, reasons):
             db.fill_bill(known["id"], **values)
             bill_id = known["id"]
             # A repeat of a complete bill adds nothing, so it raises no questions either.
-            ask = [] if complete else [r for r in reasons if not r.startswith("missing")]
+            ask = reasons if known["source_id"] == message_id else \
+                [] if complete else [r for r in reasons if not r.startswith("missing")]
+            if complete and not item.card_last4 and known["source_id"] != message_id and values["total_due"] not in (None, known["total_due"]):
+                ask = ["other_amount"]  # without card numbers, this may be a second card
         else:
             bill_id = db.add_bill(card_id, message_id, received, **values)
             ask = reasons

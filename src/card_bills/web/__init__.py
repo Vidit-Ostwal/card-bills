@@ -21,8 +21,7 @@ from ..sync import is_running
 
 HERE = Path(__file__).parent
 QUESTIONS = {
-    "missing_card": "The email does not give the card number.",
-    "card_not_in_text": "The card number could not be confirmed in the email.",
+    "other_amount": "Another email shows a different amount for the same due date. You may have two cards from this bank.",
     "missing_total": "The total due is missing.",
     "missing_due_date": "The due date is missing.",
     "total_due_not_in_text": "The total due could not be confirmed in the email.",
@@ -277,7 +276,8 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today, setu
             return missing()
         if not form.get("password"):
             return bill(request, db, "Enter the PDF password.")
-        mode.secrets.put(f"pdf:{b.domain}:{b.last4}", str(form["password"]))
+        for name in (f"pdf:{b.domain}:{b.last4}", f"pdf:{b.domain}"):
+            mode.secrets.put(name, str(form["password"]))
         for r in db.all("SELECT DISTINCT r.source_id FROM review_items r JOIN bills b ON b.id = r.bill_id WHERE b.card_id = ? "
                         "AND r.reason = 'pdf_locked' AND r.resolved_at IS NULL", b.card_id):
             db.read_again(r["source_id"])
@@ -371,6 +371,7 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today, setu
 def erase_everything(db, secret_store):
     for r in db.all("SELECT domain, last4 FROM cards"):
         secret_store.delete(f"pdf:{r['domain']}:{r['last4']}")
+        secret_store.delete(f"pdf:{r['domain']}")
     secret_store.delete("gmail-token")
     with db.transaction():
         for table in ("review_items", "corrections", "bills", "cards", "senders", "processed_emails", "settings"):

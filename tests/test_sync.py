@@ -154,7 +154,7 @@ def test_locked_pdf_shows_the_bill_then_completes_after_the_password(db, mail):
     sync(db, mail, model, notify=told.append)
     assert "pdf_locked" in open_reasons(db) and len(told) == 1
     db.read_again("m1")
-    sync(db, mail, model, pdf_password=lambda domain, last4: "pw", notify=told.append)
+    sync(db, mail, model, pdf_passwords=lambda domain, last4: ["old", "pw"], notify=told.append)
     [b] = bills(db)
     assert b["total_due"] == 50000 and len(told) == 1
     assert open_reasons(db) == {"new_sender"}
@@ -238,3 +238,65 @@ def test_since_checks_older_emails_but_none_twice(db, mail):
     db.set("mail_cursor", "2")  # as if only the newest had not been seen
     assert sync(db, mail, model).results == {"m2": "bill"}
     assert sync(db, mail, model, since=date(2026, 10, 1)).results == {"m1": "bill"}
+
+
+def test_short_and_long_forms_are_one_card(db, mail):
+    body = BODY + " XX34"
+    mail.add("m1", "2026-12-02", make_email(BANK, "Short", body))
+    mail.add("m2", "2026-12-18", make_email(BANK, "Long", body))
+    assert sync(db, mail, ScriptedModel({"Short": bill(last4="34"), "Long": bill()})).results == {"m1": "bill", "m2": "repeat"}
+    assert [c["last4"] for c in db.all("SELECT last4 FROM cards")] == ["1234"]
+
+
+def test_short_form_is_not_guessed_between_two_cards(db):
+    a, b = db.card("x.example", "1234"), db.card("x.example", "5634")
+    assert db.card("x.example", "34") not in (a, b)
+
+
+def test_pdf_is_read_when_only_the_card_number_is_missing(db, mail):
+    mail.add("m1", "2026-12-02", make_email(BANK, "A", BODY.replace("Card ending 1234. ", ""), pdf=make_pdf("Card 4000XXXX1234 total 999.00")))
+    sync(db, mail, ScriptedModel({"A": bill(last4=None), "pdf": bill(total="999.00")}))
+    assert [b["total_due"] for b in bills(db)] == [50000] and db.one("SELECT last4 FROM cards")["last4"] == "1234"
+    assert open_reasons(db) == {"new_sender"}
+
+
+def test_locked_pdf_is_no_question_when_the_email_has_the_amount(db, mail):
+    mail.add("m1", "2026-12-02", make_email(BANK, "A", BODY, pdf=make_pdf("x", "pw")))
+    sync(db, mail, ScriptedModel({"A": bill(last4=None)}))
+    assert open_reasons(db) == {"new_sender"}
+
+
+def test_second_unnumbered_card_with_the_same_due_date_is_pointed_out(db, mail):
+    for i, total in enumerate(("500.00", "50.00")):
+        mail.add(f"m{i}", "2026-12-02", make_email(BANK, f"S{i}", BODY))
+    sync(db, mail, ScriptedModel({"S0": bill(last4=None), "S1": bill(last4=None, total="50.00")}))
+    assert "other_amount" in open_reasons(db)
+
+
+def test_reading_again_moves_the_bill_and_keeps_what_the_user_did(db, mail):
+    mail.add("m1", "2026-12-02", make_email(BANK, "A", BODY.replace("1234", "XX34")))
+    sync(db, mail, ScriptedModel({"A": bill(last4=None)}))
+    db.con.execute("UPDATE bills SET marked_paid_at = 'now'")
+    db.con.execute("UPDATE cards SET nickname = 'Mine'")
+    db.read_again("m1")
+    assert sync(db, mail, ScriptedModel({"A": bill(last4="34")})).new == []
+    [b] = bills(db)
+    [c] = db.all("SELECT * FROM cards")
+    assert (b["marked_paid_at"], c["last4"], c["nickname"]) == ("now", "34", "Mine")
+
+
+def test_removed_bill_raises_no_new_questions(db, mail):
+    from card_bills.bills import dismiss
+    mail.add("m1", "2026-12-02", make_email(BANK, "A", BODY))
+    model = ScriptedModel({"A": bill(total=None)})
+    sync(db, mail, model)
+    dismiss(db, bills(db)[0]["id"])
+    db.con.execute("DELETE FROM review_items")
+    db.read_again("m1")
+    assert sync(db, mail, model).new == [] and open_reasons(db) == set()
+
+
+def test_invented_total_does_not_hide_the_pdf(db, mail):
+    mail.add("m1", "2026-12-02", make_email(BANK, "A", "Statement for card ending 1234 attached", pdf=make_pdf(BODY)))
+    sync(db, mail, ScriptedModel({"A": bill(total="0", minimum=None, due=None), "pdf": bill()}))
+    assert [b["total_due"] for b in bills(db)] == [50000] and open_reasons(db) == {"new_sender"}

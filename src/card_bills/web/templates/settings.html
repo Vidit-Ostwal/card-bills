@@ -13,7 +13,7 @@
 <h2>Cards</h2>
 {% if cards %}<ul class="plain">
 {% for c in cards %}
-  <li class="sender"><div>{{ c.domain }} <span class="last4">{{ c.last4 or 'number unknown' }}</span></div>
+  <li class="sender"><div>{{ c.domain }} <span class="last4">{{ c.last4 or 'number not given' }}</span></div>
     <form method="post" action="/card/{{ c.id }}"><input type="hidden" name="token" value="{{ token }}">
       <input name="nickname" aria-label="Name for {{ c.domain }} {{ c.last4 }}" placeholder="Name this card" maxlength="40" value="{{ c.nickname or '' }}"><button class="quiet">Save name</button></form></li>
 {% endfor %}</ul>{% else %}<p>Cards appear after your first bill.</p>{% endif %}

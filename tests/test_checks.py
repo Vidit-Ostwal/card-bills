@@ -21,8 +21,6 @@ def test_good_bill_has_no_problems():
 
 
 @pytest.mark.parametrize("change, reason", [
-    (dict(card_last4=None), "missing_card"),
-    (dict(card_last4="9999"), "card_not_in_text"),
     (dict(amounts=[]), "missing_total"),
     (dict(amounts=[Amount("INR", "104382.76", "5219.13")]), "total_due_not_in_text"),
     (dict(amounts=[Amount("INR", "4382.67", "5219.13")]), "total_due_not_in_text"),
@@ -64,5 +62,22 @@ def test_minor_units():
 @pytest.mark.parametrize("made_up", ["2026-12-07", "2026-12-24"])
 def test_invented_statement_date_is_dropped(made_up):
     i = item(statement_date=made_up)
-    checks.drop_invented_statement_date(i, TEXT)
+    checks.drop_invented(i, TEXT)
     assert i.statement_date is None
+
+
+@pytest.mark.parametrize("digits, text, ok", [
+    ("21", "Card XX21 is due", True), ("21", "card ending in 21.", True), ("21", "XXXX XXXX XX21", True), ("21", "due 21 Dec", False),
+    ("21", "XX4821", False), ("21", "ending 2150", False), ("64821", "ending 64821", True), ("4821", "4000XXXX4821", True), ("4821", "48217", False)])
+def test_card_digits(digits, text, ok):
+    assert checks.card_in(digits, text) is ok
+
+
+def test_invented_card_number_is_dropped():
+    i = item(card_last4="9999")
+    checks.drop_invented(i, TEXT)
+    assert i.card_last4 is None
+
+
+def test_a_bill_without_a_card_number_is_fine():
+    assert checks.problems(item(card_last4=None), TEXT, RECEIVED) == []

@@ -19,8 +19,10 @@ from .setup import DATA, Setup, engine_path, model_path
 from .sync import AlreadyRunning, sync
 
 
-def pdf_password(domain, last4):
-    return secret_store.get(f"pdf:{domain}:{last4 or ''}")
+def pdf_passwords(domain, last4):
+    """The card's own password first, then the last one that was saved for this sender."""
+    found = [secret_store.get(f"pdf:{domain}:{last4 or ''}"), secret_store.get(f"pdf:{domain}")]
+    return [p for p in dict.fromkeys(found) if p]
 
 
 def run_sync(db, since=None, progress=lambda done, total: None):
@@ -31,7 +33,7 @@ def run_sync(db, since=None, progress=lambda done, total: None):
         db.set("progress", f"{done + 1} of {total}")
         progress(done, total)
     with LocalModel(model_path(), engine=engine_path()) as model:
-        report = sync(db, gmail.GmailSource(), model, pdf_password, progress=show, since=since)
+        report = sync(db, gmail.GmailSource(), model, pdf_passwords, progress=show, since=since)
     if asked and db.get("check_since") == asked:
         db.set("check_since", None)
     db.set("gmail_disconnected", None)

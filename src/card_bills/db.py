@@ -152,6 +152,13 @@ class Database:
 
     def card(self, domain, last4):
         self.con.execute("INSERT OR IGNORE INTO senders (domain) VALUES (?)", (domain,))
+        if last4:  # XX21 in one email and 4821 in another are the same card, if only one card fits
+            same = [c for c in self.all("SELECT id, last4 FROM cards WHERE domain = ? AND last4 != ''", domain)
+                    if c["last4"].endswith(last4) or last4.endswith(c["last4"])]
+            if len(same) == 1:
+                if len(last4) > len(same[0]["last4"]):
+                    self.con.execute("UPDATE cards SET last4 = ? WHERE id = ?", (last4, same[0]["id"]))
+                return same[0]["id"]
         self.con.execute("INSERT OR IGNORE INTO cards (domain, last4) VALUES (?, ?)", (domain, last4 or ""))
         return self.one("SELECT id FROM cards WHERE domain = ? AND last4 = ?", domain, last4 or "")["id"]
 
@@ -174,6 +181,17 @@ class Database:
                 return b
         return None
 
+    def move_bills(self, source_id, card_id):
+        """When an email is read again and names another card, take its bill and the card's name along."""
+        for b in self.all("SELECT b.*, c.nickname FROM bills b JOIN cards c ON c.id = b.card_id WHERE source_id = ? AND card_id != ?",
+                          source_id, card_id):
+            if b["currency"] and b["due_date"] and self.one("SELECT 1 FROM bills WHERE card_id = ? AND currency = ? AND due_date = ?",
+                                                             card_id, b["currency"], b["due_date"]):
+                continue  # the other card already has this bill, so leave it for the user
+            self.con.execute("UPDATE bills SET card_id = ? WHERE id = ?", (card_id, b["id"]))
+            self.con.execute("UPDATE cards SET nickname = coalesce(nickname, ?) WHERE id = ?", (b["nickname"], card_id))
+            self.con.execute("DELETE FROM cards WHERE id = ? AND NOT EXISTS (SELECT 1 FROM bills WHERE card_id = cards.id)", (b["card_id"],))
+
     def add_bill(self, card_id, source_id, received: date, **v):
         cur = self.con.execute(
             "INSERT INTO bills (card_id, currency, total_due, minimum_due, statement_date, due_date, received_on, source_id) "
@@ -191,6 +209,8 @@ class Database:
             (v["currency"], v["total_due"], v["minimum_due"], v["statement_date"], v["due_date"], bill_id))
 
     def ask_user(self, source_id, bill_id, reason):
+        if self.one("SELECT 1 FROM corrections WHERE bill_id = ? AND field = 'dismissed'", bill_id):
+            return  # the user removed this bill
         self.con.execute("INSERT OR IGNORE INTO review_items (source_id, bill_id, reason) VALUES (?, ?, ?)", (source_id, bill_id, reason))
 
     def settle_reviews(self, bill_id):

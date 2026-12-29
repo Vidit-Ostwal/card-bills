@@ -211,3 +211,19 @@ other("n31", "held", "Dunmore Bank <alerts@dunmore.example>", "Reward points sta
       "Your Dunmore Credit Card ending 5097 has 8,214 points. 1,100 points expire on 31 Dec 2026.\n")
 other("n32", "held", "Money Weekly <news@moneyweekly.example>", "5 best credit cards for 2027", "2026-12-21",
       "We compared fees, cashback and rewards on 60 credit cards. Our top pick has a joining fee of Rs 500.\n")
+
+
+# ---------- Card number styles, after the first real import ----------
+bill("b29", "dev", "Norvale Bank <statements@norvale.example>", "Norvale Credit Card statement", "2026-12-04",
+     "Dear Customer, the statement for your Norvale Bank Credit Card XX47 is ready. Customer ID 55180934. Total Amount Due: Rs 7,310.00. Minimum Amount Due: Rs 365.50. Payment Due Date: 22/12/2026.\n" + LEGAL,
+     "47", [("INR", "7310.00", "365.50")], None, "2026-12-22", note="two digits only")
+bill("b30", "dev", "Kestrel Cards <no-reply@kestrelcards.example>", "Your Kestrel Platinum statement", "2026-12-05",
+     "Hi, your Kestrel Platinum Credit Card statement is here. Total due: Rs 2,140.00. Minimum due: Rs 200.00. Pay by 23 Dec 2026. Reference 88123407.\n" + OFFER,
+     None, [("INR", "2140.00", "200.00")], None, "2026-12-23", note="no card number")
+bill("b31", "dev", "Aldgate Card <service@aldgate.example>", "Your statement is ready", "2026-12-06",
+     "Account ending: 71006\nStatement balance: $410.22\nMinimum payment due: $40.00\nPayment due date: December 30, 2026\n",
+     "71006", [("USD", "410.22", "40.00")], None, "2026-12-30", note="five digits")
+bill("b32", "dev", "Calder Bank <e-statements@calderbank.example>", "Calder Bank Credit Card Statement", "2026-12-08",
+     "Total Amount Due Rs 9,050.00. Minimum Amount Due Rs 455.00. Due date 27/12/2026. Your statement is attached.\n",
+     "7415", [("INR", "9050.00", "455.00")], None, "2026-12-27", pdf="CALDER BANK\nCard Number 400012XXXXXX7415\nTotal Amount Due 9,050.00\nMinimum Amount Due 455.00\nPayment Due Date 27/12/2026\n",
+     note="card number only in the PDF")

@@ -122,7 +122,8 @@
     - First import: 25 of 37 bills have a question besides the sender
     - Card number 23 (14 missing, 9 not in the email), total 7, due date 7, locked PDF 6
     - Also: emails that show several balances (b13 in `evals/RESULTS.md`)
-    - Needs from the user: how their banks write card numbers, described with made-up digits
+    - Card numbers fixed: 2 to 6 digits, none, or only in the PDF. Invented numbers are dropped
+    - Still to do: re-read the 23 real emails, and look at the 4 that show 4 digits
     - _Requirements: REQ-3, REQ-4_
     - _Components: COMP-3, COMP-4_
     - _Dependencies: 3.3_

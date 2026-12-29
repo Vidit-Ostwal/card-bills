@@ -27,7 +27,7 @@ def run_one(s, model, folder):
     pdf = make_pdf(s.pdf, s.pdf_password) if s.pdf else None
     mail.add(s.id, s.received, make_email(s.sender, s.subject, s.body, pdf=pdf))
     db = Database(folder / f"{s.id}.db")
-    report = sync(db, mail, model, pdf_password=lambda domain, last4: s.pdf_password)
+    report = sync(db, mail, model, pdf_passwords=lambda domain, last4: [s.pdf_password])
     rows = db.all("SELECT b.*, c.last4 FROM bills b JOIN cards c ON c.id = b.card_id")
     reasons = [r["reason"] for r in db.all("SELECT DISTINCT reason FROM review_items WHERE resolved_at IS NULL AND reason != 'new_sender'")]
     db.close()

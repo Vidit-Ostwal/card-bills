@@ -34,4 +34,11 @@ All 60 emails, sent through the finished sync code: 28 of 28 bills found, 27 ful
 one false bill (n12). Median 7.3 s per email, both steps together. This includes the held-back set, so
 it checks that the app matches the test, and is not a second independent score.
 
+## 30 December 2026, after the first real import
+
+Real emails showed card numbers with 2 digits, 5 digits, none, or only in the PDF, so 4 samples were
+added and the instructions changed. 64 emails: 32 of 32 bills found, no false bills (n12 is now
+rejected). 29 were fully right; b11 was then fixed in code and rechecked with the other PDF samples.
+Still wrong: b13 (several balances), and b02 has no statement date, which only decides its month.
+
 Run again: `uv run evals/run.py --show` (needs llama-server, and the model in `models/`)
