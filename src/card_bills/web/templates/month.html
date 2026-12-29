@@ -1,0 +1,67 @@
+{% extends "base.html" %}{% import "_parts.html" as p %}
+{% block title %}{{ month_name(month) }}{% endblock %}
+{% block main %}
+<section class="now">
+{% if due_count %}
+  <h1>{% if totals %}{{ totals | join(' + ') }} to pay{% else %}{{ due_count }} bill{{ 's' if due_count != 1 }} to check{% endif %}</h1>
+  <p>Across {{ due_count }} card bill{{ 's' if due_count != 1 }}.
+  {% if next %}Next is {{ p.card(next) }} by <strong>{{ day(next.due_date) }}</strong>.{% endif %}
+  {% if unknown %}{{ unknown }} {{ 'has' if unknown == 1 else 'have' }} no amount yet and {{ 'is' if unknown == 1 else 'are' }} not in the total.{% endif %}</p>
+{% elif any %}
+  <h1>Nothing left to pay</h1>
+  <p>You have marked every current bill as paid.</p>
+{% else %}
+  <h1>No bills yet</h1>
+  <p>Bills appear here after your email has been checked.</p>
+{% endif %}
+</section>
+
+<div class="month">
+  <h2>{{ month_name(month) }}</h2>
+  <nav aria-label="Months">
+    {% if previous %}<a href="/month/{{ previous }}">{{ month_name(previous) }}</a>{% endif %}
+    {% if following %}<a href="/month/{{ following }}">{{ month_name(following) }}</a>{% endif %}
+  </nav>
+</div>
+
+{% if unpaid %}
+<ul class="bills">
+{% for b in unpaid %}
+  <li class="bill">
+    {{ p.leaf(b, today) }}
+    <div class="what">
+      <a href="/bill/{{ b.id }}">{{ p.card(b) }}</a>
+      <p>{{ when(b.days_left(today)) }}{% if b.replaced %}. This card has a newer bill, so this one is not in the total{% endif %}</p>
+      {% if b.questions %}<p><a class="ask" href="{{ '/review' if b.questions == ['new_sender'] else '/bill/%d' % b.id }}">{{ 'Confirm this sender' if b.questions == ['new_sender'] else 'Check the details' }}</a></p>{% endif %}
+    </div>
+    <div class="amount">
+      <strong>{{ money(b.total_due, b.currency) or 'Amount missing' }}</strong>
+      {% if b.minimum_due %}<span>Minimum {{ money(b.minimum_due, b.currency) }}</span>{% endif %}
+    </div>
+    <form method="post" action="/bill/{{ b.id }}/paid"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="paid" value="1">
+      <button aria-label="Mark {{ b.name }} {{ b.last4 }} as paid">Mark as paid</button></form>
+  </li>
+{% endfor %}
+</ul>
+{% if unpaid | length > 1 %}
+<form class="all" method="post" action="/month/{{ month }}/paid"><input type="hidden" name="token" value="{{ token }}">
+  <input type="hidden" name="ids" value="{{ unpaid | map(attribute='id') | join(',') }}">
+  <button class="quiet">Mark all {{ unpaid | length }} as paid</button></form>
+{% endif %}
+{% elif not paid %}<p class="empty">No bills arrived in {{ month_name(month) }}.</p>{% endif %}
+
+{% if paid %}
+<h3>Marked as paid by you</h3>
+<ul class="bills done">
+{% for b in paid %}
+  <li class="bill">
+    {{ p.leaf(b, today) }}
+    <div class="what"><a href="/bill/{{ b.id }}">{{ p.card(b) }}</a></div>
+    <div class="amount"><strong>{{ money(b.total_due, b.currency) or 'Amount missing' }}</strong></div>
+    <form method="post" action="/bill/{{ b.id }}/paid"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="paid" value="0">
+      <button class="quiet" aria-label="Undo: {{ b.name }} {{ b.last4 }} is not paid">Undo</button></form>
+  </li>
+{% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

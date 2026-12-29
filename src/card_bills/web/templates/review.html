@@ -1,0 +1,42 @@
+{% extends "base.html" %}{% import "_parts.html" as p %}
+{% block title %}Review{% endblock %}
+{% block main %}
+<h1>{{ 'Review' if senders or bills or lost else 'Nothing to review' }}</h1>
+{% if senders %}
+<h2>Are these your card issuers?</h2>
+<p>Check that each address belongs to your bank. Fake bills often come from a similar one.</p>
+<ul class="plain">
+{% for domain, found in senders %}
+  <li class="sender">
+    <div><strong class="domain">{{ domain }}</strong>
+      <p>{{ found | length }} bill{{ 's' if found | length != 1 }}{% if found[0].subject %}, such as “{{ found[0].subject }}”{% endif %}</p></div>
+    <form method="post" action="/sender"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="domain" value="{{ domain }}">
+      <button name="state" value="confirmed">Yes, it's mine</button>
+      <button class="quiet" name="state" value="rejected">No, remove its bills</button></form>
+  </li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if bills %}
+<h2>Bills to check</h2>
+<ul class="plain">
+{% for b in bills %}
+  <li class="sender"><div><a href="/bill/{{ b.id }}">{{ p.card(b) }}</a>
+    <p>{% for q in b.questions if q != 'new_sender' %}{{ QUESTIONS.get(q, 'Please check this bill.') }} {% endfor %}</p></div>
+    <p>{{ money(b.total_due, b.currency) or 'Amount missing' }}</p></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if lost %}
+<h2>Emails that could not be read</h2>
+<p>These looked like card bills. Open each one to check it yourself.</p>
+<ul class="plain">
+{% for id in lost %}
+  <li class="sender"><a href="https://mail.google.com/mail/#all/{{ id }}" target="_blank" rel="noreferrer noopener">Open email {{ loop.index }} in Gmail</a>
+    <form method="post" action="/skip-email"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="source_id" value="{{ id }}">
+    <button class="quiet">I've checked it</button></form></li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if not (senders or bills or lost) %}<p>Unclear bills and new senders will appear here.</p>{% endif %}
+{% endblock %}

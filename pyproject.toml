@@ -1,0 +1,33 @@
+[project]
+name = "card-bills"
+version = "0.1.0"
+description = "Finds new credit card bills in your email, on your own computer"
+requires-python = ">=3.12"
+dependencies = [
+    "pypdf>=5",
+    "cryptography>=43",
+    "keyring>=25",
+    "google-auth-oauthlib>=1.2",
+    "requests>=2.32",
+    "starlette>=0.45",
+    "uvicorn>=0.34",
+    "jinja2>=3.1",
+    "python-multipart>=0.0.20",
+]
+
+[project.scripts]
+card-bills = "card_bills.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "reportlab>=4", "httpx>=0.28"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/card_bills"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]

@@ -1,0 +1,23 @@
+# Private data: never commit
+data/
+*.db
+*.db-*
+*.sqlite*
+*.eml
+*.pdf
+credentials*.json
+client_secret*.json
+token*.json
+.env*
+
+# Models and logs
+models/
+*.gguf
+*.log
+
+# Python / macOS
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store

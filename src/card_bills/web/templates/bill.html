@@ -1,0 +1,45 @@
+{% extends "base.html" %}{% import "_parts.html" as p %}
+{% block title %}{{ b.name }} {{ b.last4 }}{% endblock %}
+{% block main %}
+<p><a href="/month/{{ b.month }}">Back to {{ month_name(b.month) }}</a></p>
+<div class="one">
+  {{ p.leaf(b, today) }}
+  <div>
+    <h1>{{ p.card(b) }}</h1>
+    <p>{{ money(b.total_due, b.currency) or 'Amount missing' }}. {{ 'Marked as paid by you' if b.paid else when(b.days_left(today)) }}.</p>
+  </div>
+  <form method="post" action="/bill/{{ b.id }}/paid"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="back" value="bill">
+    <input type="hidden" name="paid" value="{{ 0 if b.paid else 1 }}"><button class="{{ 'quiet' if b.paid }}">{{ 'Undo' if b.paid else 'Mark as paid' }}</button></form>
+</div>
+
+{% set asks = b.questions | reject('equalto', 'new_sender') | list %}
+{% if asks %}<ul class="asks">{% for q in asks %}<li>{{ QUESTIONS.get(q, 'Please check this bill.') }}</li>{% endfor %}</ul>{% endif %}
+{% if 'new_sender' in b.questions %}<p class="ask-line">You have not confirmed {{ b.domain }} as your card issuer. <a href="/review">Confirm it</a></p>{% endif %}
+
+<h2>The email</h2>
+<dl>
+  <dt>From</dt><dd>{{ b.domain }}</dd>
+  {% if b.subject %}<dt>Subject</dt><dd>{{ b.subject }}</dd>{% endif %}
+  <dt>Arrived</dt><dd>{{ day(b.received_on) }} {{ b.received_on.year }}</dd>
+</dl>
+{% if not sample %}<p><a href="https://mail.google.com/mail/#all/{{ b.source_id }}" target="_blank" rel="noreferrer noopener">Open the email in Gmail</a></p>{% endif %}
+
+{% if 'pdf_locked' in b.questions %}
+<h2>Unlock the PDF</h2>
+<p>The email usually explains what the password is. It is saved in your keychain and used for this card's later statements.</p>
+<form class="fields" method="post" action="/bill/{{ b.id }}/password"><input type="hidden" name="token" value="{{ token }}">
+  <label>PDF password <input type="password" name="password" autocomplete="off" required></label><button>Save password</button></form>
+{% endif %}
+
+<h2>{{ 'Check the details' if asks else 'Correct the details' }}</h2>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form class="fields" method="post" action="/bill/{{ b.id }}/fix"><input type="hidden" name="token" value="{{ token }}">
+  <label>Total due <input name="total_due" inputmode="decimal" value="{{ values.total_due }}" required></label>
+  <label>Minimum due <input name="minimum_due" inputmode="decimal" value="{{ values.minimum_due }}"></label>
+  <label>Currency <input name="currency" maxlength="3" value="{{ values.currency }}" required></label>
+  <label>Due date <input type="date" name="due_date" value="{{ values.due_date }}" required></label>
+  <button>{{ 'Confirm details' if asks else 'Save changes' }}</button></form>
+
+<h2>Not a card bill?</h2>
+<form method="post" action="/bill/{{ b.id }}/dismiss"><input type="hidden" name="token" value="{{ token }}"><button class="quiet">Remove this bill</button></form>
+{% endblock %}

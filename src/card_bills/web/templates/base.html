@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{% block title %}{% endblock %} | Card Bills</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="bar">
+  <a class="home" href="/">Card Bills</a>
+  <nav>
+    <a href="/review">Review{% if open_count %} <span class="count">{{ open_count }}</span>{% endif %}</a>
+    <a href="/settings">Settings</a>
+  </nav>
+</header>
+<main>
+{% if sample %}<p class="notice">You are looking at sample data. None of these bills are real.</p>{% endif %}
+{% if warning %}<p class="notice">{{ warning }}</p>{% endif %}
+{% block main %}{% endblock %}
+</main>
+</body>
+</html>

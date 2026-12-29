@@ -1,0 +1,161 @@
+"""One sync: find new bills, read them, check them, save them."""
+import fcntl
+from contextlib import contextmanager
+from dataclasses import dataclass, field
+
+from . import checks
+from .db import now
+from .mail import MessageGone, parse
+from .model import Amount
+from .pdf import read_pdf
+
+MAX_TRIES = 3
+MAX_CHARS = 12_000  # keeps the prompt inside the model's context
+
+
+@dataclass
+class NewBill:
+    bill_id: int
+    domain: str
+    last4: str | None
+    needs_review: bool
+
+
+@dataclass
+class Report:
+    seen: int = 0
+    new: list[NewBill] = field(default_factory=list)
+    results: dict = field(default_factory=dict)  # message id -> result
+    errors: list[str] = field(default_factory=list)  # error types only, never email content
+
+
+class AlreadyRunning(Exception):
+    pass
+
+
+@contextmanager
+def only_one(lock_path):
+    with open(lock_path, "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as e:
+            raise AlreadyRunning from e
+        yield
+
+
+def sync(db, source, model, pdf_password=lambda domain, last4: None, notify=lambda bill: None,
+         progress=lambda done, total: None, since=None):
+    """model needs is_likely_bill() and read(). ModelUnavailable stops the sync and keeps the cursor,
+    so the same emails are tried again next time. since also checks every email from that day on."""
+    report = Report()
+    with only_one(db.path.with_suffix(".lock")):
+        new_ids, cursor = source.changes(db.get("mail_cursor"))
+        if since:
+            new_ids = source.since(since) + new_ids
+        waiting = [r["message_id"] for r in db.all("SELECT message_id FROM processed_emails WHERE result = 'retry'")]
+        done = {r["message_id"] for r in db.all("SELECT message_id FROM processed_emails WHERE result != 'retry'")}
+        todo = [i for i in dict.fromkeys(waiting + new_ids) if i not in done]
+        for message_id in todo:
+            progress(report.seen, len(todo))
+            report.seen += 1
+            try:
+                result, bills = _one_email(db, source, model, message_id, pdf_password)
+            except MessageGone:
+                result, bills = _skip(db, message_id, "gone")
+            except (ValueError, LookupError, ArithmeticError) as e:  # this email is the problem
+                result, bills = _failed(db, message_id), []
+                report.errors.append(type(e).__name__)
+            report.results[message_id] = result
+            for bill in bills:
+                report.new.append(bill)
+                notify(bill)
+        db.set("mail_cursor", cursor)
+        db.set("last_sync", now())
+    return report
+
+
+def _failed(db, message_id):
+    with db.transaction():
+        row = db.one("SELECT attempts FROM processed_emails WHERE message_id = ?", message_id)
+        result = "failed" if row and row["attempts"] + 1 >= MAX_TRIES else "retry"
+        db.record_email(message_id, result)
+        if result == "failed":
+            db.ask_user(message_id, None, "could_not_read")
+    return result
+
+
+def _skip(db, message_id, result):
+    with db.transaction():
+        db.record_email(message_id, result)
+    return result, []
+
+
+def _one_email(db, source, model, message_id, pdf_password):
+    p = source.preview(message_id)
+    if not model.is_likely_bill(p.sender, p.subject, p.snippet):
+        return _skip(db, message_id, "not_bill")
+    raw = source.fetch(message_id)
+    mail = parse(raw.raw)
+    if db.sender_state(mail.domain) == "rejected":
+        return _skip(db, message_id, "rejected")
+    if not mail.authentic:
+        return _skip(db, message_id, "not_authentic")
+
+    received = raw.received.isoformat()
+    item = model.read(received, mail.sender, mail.subject, mail.text[:MAX_CHARS])
+    if not item.is_bill:
+        return _skip(db, message_id, "not_bill")
+    text, pdf_problem = f"{mail.subject}\n{mail.text}", None
+    if mail.pdfs and not (item.has_total and item.due_date):
+        item, text, pdf_problem = _read_pdfs(model, mail, item, text, received, pdf_password)
+    checks.drop_invented_statement_date(item, text)
+    reasons = checks.problems(item, text, raw.received) + ([pdf_problem] if pdf_problem else [])
+    if db.sender_state(mail.domain) == "new":
+        reasons.append("new_sender")
+    with db.transaction():
+        new = _save(db, message_id, mail, item, raw.received, reasons)
+        result = "bill" if new else "repeat"
+        db.record_email(message_id, result, mail.sender, mail.subject)
+    return result, new
+
+
+def _read_pdfs(model, mail, item, text, received, pdf_password):
+    problem = None
+    for data in mail.pdfs:
+        status, content = read_pdf(data, pdf_password(mail.domain, item.card_last4))
+        if status != "ok":
+            problem = problem or f"pdf_{status}"
+            continue
+        got = model.read(received, mail.sender, mail.subject, content[:MAX_CHARS], "PDF statement")
+        if not got.has_total:
+            continue  # another document, such as terms and conditions
+        got.is_bill = True  # already decided from the email
+        for k in ("card_last4", "statement_date", "due_date"):
+            setattr(got, k, getattr(got, k) or getattr(item, k))
+        return got, f"{text}\n{content}", None
+    return item, text, problem
+
+
+def _save(db, message_id, mail, item, received, reasons):
+    """Save each currency as its own bill. Returns only the bills that are new."""
+    card_id = db.card(mail.domain, item.card_last4)
+    new = []
+    for a in item.amounts or [Amount(None, None, None)]:
+        values = dict(currency=a.currency, total_due=checks.to_minor(a.total_due, a.currency),
+                      minimum_due=checks.to_minor(a.minimum_due, a.currency),
+                      statement_date=item.statement_date, due_date=item.due_date)
+        known = db.find_bill(card_id, a.currency, item.due_date, received)
+        if known:
+            complete = known["total_due"] is not None and known["due_date"]
+            db.fill_bill(known["id"], **values)
+            bill_id = known["id"]
+            # A repeat of a complete bill adds nothing, so it raises no questions either.
+            ask = [] if complete else [r for r in reasons if not r.startswith("missing")]
+        else:
+            bill_id = db.add_bill(card_id, message_id, received, **values)
+            ask = reasons
+            new.append(NewBill(bill_id, mail.domain, item.card_last4, bool(reasons)))
+        for reason in ask:
+            db.ask_user(message_id, bill_id, reason)
+        db.settle_reviews(bill_id)
+    return new

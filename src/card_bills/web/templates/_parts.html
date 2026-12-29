@@ -1,0 +1,8 @@
+{% macro leaf(b, today) %}
+{% set left = b.days_left(today) %}
+<div class="leaf {% if b.paid or b.replaced %}calm{% elif left is none %}none{% elif left < 0 %}late{% elif left <= 3 %}soon{% endif %}">
+  {% if b.due_date %}<span class="num">{{ b.due_date.day }}</span><span class="mon">{{ b.due_date.strftime('%b') }}</span>
+  {% else %}<span class="num">?</span><span class="mon">No date</span>{% endif %}
+</div>
+{% endmacro %}
+{% macro card(b) %}{{ b.name }}{% if b.last4 %} <span class="last4">{{ b.last4 }}</span>{% endif %}{% endmacro %}

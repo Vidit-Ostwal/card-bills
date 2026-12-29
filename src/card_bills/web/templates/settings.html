@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block main %}
+<h1>Settings</h1>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<p>{{ 'Email last checked ' ~ last if last else 'Email has not been fully checked yet' }}.</p>
+<h2>Cards</h2>
+{% if cards %}<ul class="plain">
+{% for c in cards %}
+  <li class="sender"><div>{{ c.domain }} <span class="last4">{{ c.last4 or 'number unknown' }}</span></div>
+    <form method="post" action="/card/{{ c.id }}"><input type="hidden" name="token" value="{{ token }}">
+      <input name="nickname" aria-label="Name for {{ c.domain }} {{ c.last4 }}" placeholder="Name this card" maxlength="40" value="{{ c.nickname or '' }}"><button class="quiet">Save name</button></form></li>
+{% endfor %}</ul>{% else %}<p>Cards appear after your first bill.</p>{% endif %}
+{% if senders %}
+<h2>Senders</h2>
+<ul class="plain">
+{% for s in senders %}
+  <li class="sender"><div><span class="domain">{{ s.domain }}</span><p>{{ {'new': 'Not confirmed yet', 'confirmed': 'Your card issuer', 'rejected': 'Ignored'}[s.state] }}</p></div>
+    <form method="post" action="/sender"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="domain" value="{{ s.domain }}"><input type="hidden" name="back" value="settings">
+    {% if s.state != 'confirmed' %}<button class="quiet" name="state" value="confirmed">Trust sender</button>{% endif %}
+    {% if s.state != 'rejected' %}<button class="quiet" name="state" value="rejected">Ignore and remove its bills</button>{% endif %}</form></li>
+{% endfor %}</ul>
+{% endif %}
+<h2>Delete everything</h2>
+<p>This removes your bills, saved PDF passwords and Gmail login from this computer. Your emails are not touched.</p>
+<form class="fields" method="post" action="/erase"><input type="hidden" name="token" value="{{ token }}">
+  <label>Type delete to confirm <input name="confirm" autocomplete="off"></label><button class="danger">Delete everything</button></form>
+{% endblock %}
