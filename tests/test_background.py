@@ -70,10 +70,9 @@ def test_job_is_a_valid_schedule():
 
 def test_refuses_to_schedule_from_the_desktop(monkeypatch, tmp_path):
     monkeypatch.setattr(background, "PLIST", tmp_path / "x.plist")
-    monkeypatch.setattr(background.shutil, "which", lambda n: "/opt/homebrew/bin/llama-server")
     monkeypatch.setattr(background.sys, "argv", [str(Path.home() / "Desktop/x/card-bills")])
     monkeypatch.setattr(background, "_launchctl", lambda *a: pytest.fail("must not reach launchctl"))
     model = tmp_path / "m"
     model.touch()
     with pytest.raises(background.CannotSchedule):
-        background.turn_on(model)
+        background.turn_on(model, "/opt/homebrew/bin/llama-server")

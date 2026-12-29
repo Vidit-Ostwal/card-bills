@@ -43,6 +43,7 @@
     - _Components: COMP-1_
     - _Dependencies: none_
   - [ ] 0.4 Record results and update `design.md`
+    - Done except the 8-day login check on 6 January 2027
     - _Requirements: REQ-3, REQ-5_
     - _Components: COMP-1, COMP-3_
     - _Dependencies: 0.2, 0.3 (the 8-day check may finish later)_
@@ -70,7 +71,7 @@
     - _Components: COMP-1, COMP-5_
     - _Dependencies: 1.3, 1.4_
 
-- [x] 2. Build the web page
+- [ ] 2. Build the web page
 
   - [x] 2.1 Local server with Host, Origin and CSRF checks
     - _Requirements: REQ-7_
@@ -88,6 +89,11 @@
     - _Requirements: REQ-8, REQ-9_
     - _Components: COMP-6_
     - _Dependencies: 2.2_
+  - [ ] 2.5 Show the exact line of the email behind each value
+    - For now, each bill links to its email in Gmail
+    - _Requirements: REQ-2_
+    - _Components: COMP-4, COMP-6_
+    - _Dependencies: 2.2_
 
 - [ ] 3. Connect real Gmail
 
@@ -100,6 +106,9 @@
     - _Components: COMP-1_
     - _Dependencies: 3.1_
   - [ ] 3.3 Import 3 months; user checks every bill was found
+    - Done: 318 emails that mention a credit card. 37 bills from 10 senders, 15 repeats
+    - Running: every other email since 1 October 2026 (3,079)
+    - Waiting: the user's check for missing, wrong and false bills
     - Run locally; share only counts and redacted errors
     - _Requirements: REQ-3_
     - _Components: COMP-3, COMP-4_
@@ -109,22 +118,34 @@
     - _Requirements: REQ-1, REQ-6_
     - _Components: COMP-9_
     - _Dependencies: 3.2_
+  - [ ] 3.5 Reduce the bills that need checking by hand
+    - First import: 25 of 37 bills have a question besides the sender
+    - Card number 23 (14 missing, 9 not in the email), total 7, due date 7, locked PDF 6
+    - Also: emails that show several balances (b13 in `evals/RESULTS.md`)
+    - Needs from the user: how their banks write card numbers, described with made-up digits
+    - _Requirements: REQ-3, REQ-4_
+    - _Components: COMP-3, COMP-4_
+    - _Dependencies: 3.3_
 
 - [ ] 4. Build setup
 
-  - [ ] 4.1 Install command and system check
+  - [x] 4.1 Install command and system check
+    - `install.sh`; tested in an empty home folder without Homebrew or uv
+    - Before launch: set `PUBLISHED` in it to the GitHub address
     - _Requirements: REQ-8_
     - _Components: COMP-7_
     - _Dependencies: 2.4_
-  - [ ] 4.2 Model download with resume and checksum
+  - [x] 4.2 Model download with resume and checksum
     - _Requirements: REQ-8_
     - _Components: COMP-7_
     - _Dependencies: 4.1_
   - [ ] 4.3 Guided Gmail, card confirmation and first import
+    - Built. Still to do: one real run through every step on another Mac or user account
     - _Requirements: REQ-5, REQ-8_
     - _Components: COMP-6, COMP-7_
     - _Dependencies: 3.4, 4.1_
   - [ ] 4.4 Doctor, update, uninstall and delete all data
+    - Done: delete all data, in Settings
     - _Requirements: REQ-7, REQ-8_
     - _Components: COMP-7, COMP-9_
     - _Dependencies: 4.1_

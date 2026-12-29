@@ -33,6 +33,14 @@ class AlreadyRunning(Exception):
     pass
 
 
+def is_running(lock_path):
+    try:
+        with only_one(lock_path):
+            return False
+    except AlreadyRunning:
+        return True
+
+
 @contextmanager
 def only_one(lock_path):
     with open(lock_path, "w") as f:

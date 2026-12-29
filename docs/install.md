@@ -1,20 +1,26 @@
-# Install (for now, by hand)
+# Install
 
-Needs an Apple Silicon Mac, [uv](https://docs.astral.sh/uv/) and llama.cpp (`brew install llama.cpp`).
-A one-command installer is planned.
+Needs a Mac with an Apple chip, macOS 14 or later, 8 GB of memory and 4 GB of free disk space.
+
+From the project folder:
 
 ```sh
-# in the project folder
-uv tool install --python 3.13 .
-mkdir -p ~/Library/Application\ Support/card-bills/models
-cp -c models/Qwen3.5-4B-Q4_K_M.gguf ~/Library/Application\ Support/card-bills/models/
-
-card-bills gmail-check    # see gmail-setup.md if this fails
-card-bills auto on        # check every 15 minutes, and notify about new bills
-card-bills open           # see your bills
+./install.sh
 ```
 
-- After changing the code, run `uv tool install --python 3.13 --reinstall .` to update the installed copy.
-- `card-bills auto off` stops the automatic checks.
-- The app must be installed outside Desktop, Documents and Downloads, because macOS stops background
-  jobs from reading those folders.
+It installs into your home folder only, without a password, then opens the setup page in your browser.
+The page checks your Mac, downloads the model, connects Gmail ([details](gmail-setup.md)) and finds
+your bills. Afterwards, open **Card Bills** from the Applications folder in your home folder.
+
+Once the project is published, the same script will run with one `curl` command.
+
+## Useful commands
+
+| Command | What it does |
+|---|---|
+| `card-bills open` | Open your bills |
+| `card-bills open --sample` | Try it with made-up bills |
+| `card-bills sync` | Check for new bills now |
+| `card-bills auto off` | Stop the automatic checks |
+
+To update the installed copy after changing the code, run `./install.sh` again.

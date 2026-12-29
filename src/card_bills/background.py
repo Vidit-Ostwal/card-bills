@@ -1,7 +1,7 @@
 """Mac services: run the check on a schedule, and show notifications."""
 import os
 import plistlib
-import shutil
+import shlex
 import subprocess
 import sys
 from pathlib import Path
@@ -37,11 +37,10 @@ def _launchctl(*args):
     return subprocess.run(["launchctl", *args], capture_output=True, text=True)
 
 
-def turn_on(model):
+def turn_on(model, llama_server):
     program = Path(sys.argv[0]).absolute()
-    llama_server = shutil.which("llama-server")
     if not llama_server:
-        raise CannotSchedule("llama-server is not installed")
+        raise CannotSchedule("the model engine is not installed")
     if not Path(model).exists():
         raise CannotSchedule("the model has not been downloaded")
     for path in (program, sys.prefix, Path(model).resolve()):
@@ -54,6 +53,10 @@ def turn_on(model):
     if r.returncode:
         PLIST.unlink()
         raise CannotSchedule(f"macOS refused the schedule ({r.stderr.strip()})")
+
+
+def check_now():
+    _launchctl("kickstart", f"gui/{os.getuid()}/{LABEL}")
 
 
 def turn_off():
@@ -78,3 +81,16 @@ def bill_message(names):
     if len(names) <= 3:
         return f"{len(names)} new card bills", f"{', '.join(names)}. Open Card Bills to see them."
     return f"{len(names)} new card bills", "Open Card Bills to see them."
+
+
+def make_app(program, folder=Path.home() / "Applications"):
+    """A small app to double-click, so that nobody needs Terminal after installing."""
+    app = folder / "Card Bills.app"
+    run = app / "Contents/MacOS/card-bills"
+    run.parent.mkdir(parents=True, exist_ok=True)
+    (app / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleName": "Card Bills", "CFBundleIdentifier": "io.github.card-bills", "CFBundleExecutable": "card-bills",
+        "CFBundlePackageType": "APPL", "CFBundleShortVersionString": "0.1.0", "LSUIElement": True}))
+    run.write_text(f"#!/bin/sh\nexec {shlex.quote(str(program))} open --quit-when-idle\n")
+    run.chmod(0o755)
+    return app

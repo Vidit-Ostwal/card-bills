@@ -1,10 +1,10 @@
 """Commands. Only `bills` prints private details; the others print counts, so their output is safe to share."""
 import argparse
-import os
 import socket
 import sys
-import tempfile
 import threading
+import time
+import urllib.request
 import webbrowser
 from collections import Counter
 from datetime import date
@@ -15,12 +15,8 @@ from .checks import from_minor
 from .db import Database
 from .mail import MailUnavailable
 from .model import LocalModel, ModelUnavailable
+from .setup import DATA, Setup, engine_path, model_path
 from .sync import AlreadyRunning, sync
-
-DATA = Path.home() / "Library/Application Support/card-bills"
-MODEL_NAME = "Qwen3.5-4B-Q4_K_M.gguf"
-_places = [DATA / "models" / MODEL_NAME, Path(__file__).parents[2] / "models" / MODEL_NAME]  # installed, then project folder
-MODEL = Path(os.environ.get("CARD_BILLS_MODEL") or next((p for p in _places if p.exists()), _places[0]))
 
 
 def pdf_password(domain, last4):
@@ -28,8 +24,16 @@ def pdf_password(domain, last4):
 
 
 def run_sync(db, since=None, progress=lambda done, total: None):
-    with LocalModel(MODEL) as model:
-        report = sync(db, gmail.GmailSource(), model, pdf_password, progress=progress, since=since)
+    asked = db.get("check_since")  # set on the web page, and kept until a check has covered it
+    since = since or (date.fromisoformat(asked) if asked else None)
+
+    def show(done, total):
+        db.set("progress", f"{done + 1} of {total}")
+        progress(done, total)
+    with LocalModel(model_path(), engine=engine_path()) as model:
+        report = sync(db, gmail.GmailSource(), model, pdf_password, progress=show, since=since)
+    if asked and db.get("check_since") == asked:
+        db.set("check_since", None)
     db.set("gmail_disconnected", None)
     db.set("last_problem", None)
     return report
@@ -82,33 +86,45 @@ def sync_in_background(db, run=run_sync, notify=background.notify):
         notify(*background.bill_message(names))
 
 
-class NoSecrets:
-    """Sample mode must never touch the real keychain."""
-    def get(self, name): return None
-    def put(self, name, value): pass
-    def delete(self, name): pass
+def already_open(port):
+    """True if our page is already being served there."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/static/style.css", timeout=2) as r:
+            return b"Card Bills" in r.read(200)
+    except OSError:
+        return False
 
 
-def open_page(sample, port, browser):
+def open_page(sample=False, port=8377, browser=True, start="/", idle_minutes=None):
     import uvicorn
 
-    from .sample import fill
     from .web import create_app
-    with tempfile.TemporaryDirectory() as tmp, socket.socket() as s:
-        path = Path(tmp) / "sample.db" if sample else DATA / "bills.db"
-        db = Database(path)
-        if sample:
-            fill(db)
-        db.close()
+    url = f"http://127.0.0.1:{port}{start}"
+    if not sample and already_open(port):
+        print(f"Card Bills is already open at {url}")
+        return webbrowser.open(url) if browser else None
+    Database(DATA / "bills.db").close()  # create or update it before the first page
+    with socket.socket() as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        s.bind(("127.0.0.1", port))
+        try:
+            s.bind(("127.0.0.1", port))
+        except OSError:  # another program uses this port
+            s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
-        app = create_app(path, port, NoSecrets() if sample else secret_store, sample)
-        url = f"http://127.0.0.1:{port}/"
+        url = f"http://127.0.0.1:{port}{start}"
+        setup = Setup(secret_store)
+        app = create_app(DATA / "bills.db", port, secret_store, sample, setup=setup)
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, server_header=False))
         print(f"Card Bills is at {url}\nPress Control-C to stop.", flush=True)
         if browser:
             threading.Timer(0.8, webbrowser.open, [url]).start()
-        uvicorn.Server(uvicorn.Config(app, log_level="warning", access_log=False, server_header=False)).run(sockets=[s])
+        if idle_minutes:
+            def stop_when_idle():
+                while time.monotonic() - app.last_used < idle_minutes * 60 or setup.downloading or setup.connecting:
+                    time.sleep(20)
+                server.should_exit = True
+            threading.Thread(target=stop_when_idle, daemon=True).start()
+        server.run(sockets=[s])
 
 
 def show_bills():
@@ -142,6 +158,8 @@ def main():
     o.add_argument("--sample", action="store_true", help="use made-up bills")
     o.add_argument("--port", type=int, default=8377)
     o.add_argument("--no-browser", action="store_true")
+    o.add_argument("--quit-when-idle", action="store_true", help=argparse.SUPPRESS)
+    sub.add_parser("setup", help="set up Card Bills in the browser")
     a = ap.parse_args()
     try:
         if a.command == "sync":
@@ -154,13 +172,17 @@ def main():
             return sync_and_print(a.since)
         if a.command == "auto":
             if a.state == "on":
-                background.turn_on(MODEL)
+                background.turn_on(model_path(), engine_path())
             elif a.state == "off":
                 background.turn_off()
             print("Automatic checks are " + ("on, every 15 minutes." if background.is_on() else "off."))
             return
         if a.command == "open":
-            return open_page(a.sample, a.port, not a.no_browser)
+            return open_page(a.sample, a.port, not a.no_browser, idle_minutes=30 if a.quit_when_idle else None)
+        if a.command == "setup":
+            app = background.make_app(Path(sys.argv[0]).absolute())
+            print(f"Added {app.name} to your Applications folder. Open it any time to see your bills.")
+            return open_page(start="/setup")
         if a.command == "bills":
             return show_bills()
         if a.command == "gmail-connect":

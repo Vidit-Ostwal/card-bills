@@ -40,7 +40,8 @@ class Extraction:
 class LocalModel:
     """Starts llama-server on first use. Use as a context manager so that it always stops."""
 
-    def __init__(self, path, log_path=None, context=8192):
+    def __init__(self, path, log_path=None, context=8192, engine="llama-server"):
+        self.engine = engine or "llama-server"
         self.path, self.log_path, self.context = Path(path), log_path, context
         self.process = self.log = None
         self.load_seconds = 0.0
@@ -65,7 +66,7 @@ class LocalModel:
         started = time.time()
         try:
             self.process = subprocess.Popen(
-                ["llama-server", "-m", str(self.path), "--host", "127.0.0.1", "--port", str(self.port),
+                [self.engine, "-m", str(self.path), "--host", "127.0.0.1", "--port", str(self.port),
                  "-c", str(self.context), "-np", "1", "-ngl", "99", "--no-webui"],
                 stdout=self.log, stderr=self.log, env={**os.environ, "LLAMA_API_KEY": self.key})
         except FileNotFoundError as e:

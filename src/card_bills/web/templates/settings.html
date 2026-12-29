@@ -4,6 +4,12 @@
 <h1>Settings</h1>
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 <p>{{ 'Email last checked ' ~ last if last else 'Email has not been fully checked yet' }}.</p>
+{% if auto is not none %}
+<h2>Automatic checks</h2>
+<div class="sender"><p>{{ 'On, every 15 minutes.' if auto else 'Off. New bills will not appear by themselves.' }}</p>
+  <form method="post" action="/auto"><input type="hidden" name="token" value="{{ token }}"><button class="quiet" name="on" value="{{ 0 if auto else 1 }}">{{ 'Turn off' if auto else 'Turn on' }}</button></form></div>
+<p><a href="/setup">Open setup</a> to reconnect Gmail or repeat a step.</p>
+{% endif %}
 <h2>Cards</h2>
 {% if cards %}<ul class="plain">
 {% for c in cards %}

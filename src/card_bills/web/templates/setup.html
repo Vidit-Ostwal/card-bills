@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Set up{% endblock %}
+{% macro post(action, label, quiet=False) %}<form method="post" action="{{ action }}"><input type="hidden" name="token" value="{{ token }}"><button {% if quiet %}class="quiet"{% endif %}>{{ label }}</button></form>{% endmacro %}
+{% block main %}
+<h1>Set up Card Bills</h1>
+<p>Your emails and bills stay on this Mac. A small AI model reads them here, and nothing is sent to anyone else.</p>
+<form method="post" action="/sample"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="on" value="1"><button class="quiet">Look around with sample data first</button></form>
+
+<ol class="steps">
+<li>
+  <h2>Check this Mac <span class="state">{{ 'Needs attention' if stop else 'Ready' }}</span></h2>
+  {% for p in stop %}<p class="error">{{ p }}</p>{% endfor %}
+  {% for p in warn %}<p>{{ p }}</p>{% endfor %}
+</li>
+
+<li {% if stop %}class="later"{% endif %}>
+  <h2>Download the model <span class="state">{% if files %}Done{% elif s.downloading %}{{ s.percent }}%{% endif %}</span></h2>
+  {% if not files %}
+    <p>This is a 2.7 GB download. It happens once.</p>
+    {% if s.downloading %}<progress max="100" value="{{ s.percent }}" aria-label="Download"></progress>
+      <p>Keep this page open. If the download stops, it continues from the same place next time.</p>
+    {% elif not stop %}
+      {% if s.download_error %}<p class="error" role="alert">{{ s.download_error }}</p>{% endif %}
+      {{ post('/setup/download', 'Continue download' if s.download_error else 'Download') }}
+    {% endif %}
+  {% endif %}
+</li>
+
+<li>
+  <h2>Connect Gmail <span class="state">{% if gmail %}Connected{% elif s.connecting %}Waiting for Google{% endif %}</span></h2>
+  {% if s.connecting %}<p>Finish signing in on the Google page that opened. Choose the account that receives your bills.</p>
+  {% elif not gmail %}
+    <p>You make your own private Google app, which only you can use. It can read email, but cannot send, change or delete it.</p>
+    <ol>
+      <li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noreferrer noopener">Google's Personal mode page</a>, signed in with the Gmail account that receives your bills.</li>
+      <li>Choose <strong>Desktop app</strong> as the application type. Leave the AI agent box unticked, accept the terms and click <strong>Continue</strong>. Then click <strong>Download JSON</strong>. Google offers this file only once.</li>
+      <li>Open the <a href="https://console.cloud.google.com/apis/enableflow;apiid=gmail.googleapis.com" target="_blank" rel="noreferrer noopener">Gmail API page</a>, check that the same project is selected, and turn it on.</li>
+      <li>Choose the downloaded file here. Google then asks you to allow access.</li>
+    </ol>
+    {% if s.gmail_error %}<p class="error" role="alert">{{ s.gmail_error }}</p>{% endif %}
+    <form class="fields" method="post" action="/setup/gmail" enctype="multipart/form-data"><input type="hidden" name="token" value="{{ token }}">
+      <label>Downloaded JSON file <input type="file" name="client" accept=".json,application/json" required></label><button>Connect Gmail</button></form>
+    {% if has_login %}{{ post('/setup/gmail-test', 'Test again', True) }}{% endif %}
+  {% endif %}
+</li>
+
+<li {% if not (files and gmail) %}class="later"{% endif %}>
+  <h2>Find your bills <span class="state">{% if running %}Checking{% elif on and last %}Done{% endif %}</span></h2>
+  {% if running %}<p>Checking email {{ progress or '' }}. You can close this page, and it will carry on.</p>
+  {% elif on and last %}<p>Card Bills checks for new bills every 15 minutes and tells you when one arrives.</p>
+  {% elif files and gmail %}
+    <p>The first check covers the last 3 months. After that, Card Bills looks for new bills every 15 minutes.</p>
+    {% if start_error %}<p class="error" role="alert">{{ start_error }}</p>{% endif %}
+    <form method="post" action="/setup/start"><input type="hidden" name="token" value="{{ token }}">
+      <label class="check"><input type="checkbox" name="every" value="1"> <span>Also check emails that never mention a credit card. This can find more bills, but may take an hour or more.</span></label>
+      <button>Find my bills</button></form>
+  {% else %}<p>Finish the steps above first.</p>{% endif %}
+  {% if on and (last or running) %}<p><a href="/review">Confirm your card issuers</a> or <a href="/">see your bills</a>.</p>{% endif %}
+</li>
+</ol>
+{% endblock %}

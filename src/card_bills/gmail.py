@@ -19,6 +19,10 @@ API = "https://gmail.googleapis.com/gmail/v1/users/me/"
 TOKEN = "gmail-token"
 
 
+class ApiOff(RuntimeError):
+    pass
+
+
 class Disconnected(Exception):
     """The user needs to sign in again."""
 
@@ -26,12 +30,15 @@ class Disconnected(Exception):
 def connect(client_file):
     """Open Google's sign-in page, then keep the login in the keychain."""
     with open(client_file) as f:
-        config = json.load(f)
+        connect_with(json.load(f))
+
+
+def connect_with(config):
     if "installed" not in config:
         raise ValueError("this is not a Desktop app client file")
     flow = InstalledAppFlow.from_client_config(config, SCOPES)
     creds = flow.run_local_server(host="127.0.0.1", port=0, access_type="offline", prompt="consent",
-                                  success_message="Card Bills is connected. You can close this tab.")
+                                  timeout_seconds=600, success_message="Card Bills is connected. You can close this tab.")
     if not creds.refresh_token:
         raise Disconnected("Google did not return a lasting login")
     secret_store.put(TOKEN, creds.to_json())
@@ -57,6 +64,8 @@ def check():
     r = s.get(API + "messages", params={"q": '"credit card" newer_than:90d', "maxResults": 500}, timeout=30)
     if not r.ok:
         reason = r.json().get("error", {}).get("status", "")
+        if r.status_code == 403:
+            raise ApiOff("the Gmail API is not turned on for your Google project")
         raise RuntimeError(f"Gmail answered {r.status_code} {reason}")
     found = r.json().get("messages", [])
     readable = False

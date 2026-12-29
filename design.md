@@ -209,5 +209,9 @@ All provisional until measured in Phase 0:
 
 Runs directly on macOS, without Docker, so that it can use the GPU, Keychain and launchd.
 - App data: `~/Library/Application Support/card-bills/`
-- Commands: `card-bills open | sync | doctor | update | uninstall`
-- Open decision: install llama-server through Homebrew or bundle a pinned build.
+- Commands: `card-bills setup | open | sync | auto`; planned: `doctor | update | uninstall`
+- `install.sh` gets uv if needed, installs the app, and opens `/setup` in the browser.
+- Setup downloads the official llama.cpp build b9610 and the model, both pinned by checksum. No
+  Homebrew needed.
+- "Card Bills" in the Applications folder of the user's home opens the page without Terminal, and stops
+  30 minutes after it was last used.

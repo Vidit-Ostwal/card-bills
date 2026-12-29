@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
+{% if refresh %}<meta http-equiv="refresh" content="{{ refresh }}">{% endif %}
 <title>{% block title %}{% endblock %} | Card Bills</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -16,8 +17,9 @@
   </nav>
 </header>
 <main>
-{% if sample %}<p class="notice">You are looking at sample data. None of these bills are real.</p>{% endif %}
-{% if warning %}<p class="notice">{{ warning }}</p>{% endif %}
+{% if sample %}<div class="notice row">You are looking at sample data. None of these bills are real.
+<form method="post" action="/sample"><input type="hidden" name="token" value="{{ token }}"><input type="hidden" name="on" value="0"><button class="quiet">Leave sample data</button></form></div>{% endif %}
+{% if warning and not setup_page %}<p class="notice">{{ warning }}</p>{% endif %}
 {% block main %}{% endblock %}
 </main>
 </body>

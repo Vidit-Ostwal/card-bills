@@ -1,5 +1,7 @@
 """The local web page. It answers only this computer and loads nothing from the internet."""
 import secrets
+import tempfile
+import time
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -13,7 +15,9 @@ from starlette.templating import Jinja2Templates
 
 from .. import bills as B
 from ..checks import from_minor, to_minor
+from ..background import CannotSchedule
 from ..db import Database
+from ..sync import is_running
 
 HERE = Path(__file__).parent
 QUESTIONS = {
@@ -56,6 +60,7 @@ class LocalOnly:
 
     def __init__(self, app, port):
         self.app = app
+        self.last_used = time.monotonic()
         self.hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
 
     async def __call__(self, scope, receive, send):
@@ -67,6 +72,8 @@ class LocalOnly:
         if not allowed:
             return await PlainTextResponse("Not allowed", 403)(scope, receive, send)
 
+        self.last_used = time.monotonic()
+
         async def with_headers(message):
             if message["type"] == "http.response.start":
                 message["headers"] = [*message["headers"], *((k.lower().encode(), v.encode()) for k, v in HEADERS.items())]
@@ -74,9 +81,39 @@ class LocalOnly:
         await self.app(scope, receive, with_headers)
 
 
-def create_app(db_path, port, secret_store, sample=False, today=date.today):
+class NoSecrets:
+    """Sample mode must never touch the real keychain."""
+    def get(self, name): return None
+    def put(self, name, value): pass
+    def delete(self, name): pass
+
+
+class Mode:
+    """Real bills, or a throwaway database of made-up ones."""
+
+    def __init__(self, path, secret_store):
+        self.real = path, secret_store
+        self.path, self.secrets, self.sample, self.folder = path, secret_store, False, None
+
+    def switch(self, sample):
+        if sample and not self.sample:
+            from ..sample import fill
+            self.folder = tempfile.TemporaryDirectory()
+            self.path, self.secrets = Path(self.folder.name) / "sample.db", NoSecrets()
+            db = Database(self.path)
+            fill(db)
+            db.close()
+        elif not sample and self.sample:
+            self.path, self.secrets = self.real
+            self.folder.cleanup()
+        self.sample = sample
+
+
+def create_app(db_path, port, secret_store, sample=False, today=date.today, setup=None):
+    mode = Mode(db_path, secret_store)
+    mode.switch(sample)
     templates = Jinja2Templates(HERE / "templates")
-    templates.env.globals.update(money=B.money, day=day, month_name=month_name, when=when, QUESTIONS=QUESTIONS, sample=sample)
+    templates.env.globals.update(money=B.money, day=day, month_name=month_name, when=when, QUESTIONS=QUESTIONS)
     token = secrets.token_urlsafe(24)
 
     def page(handler):
@@ -89,7 +126,7 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today):
                     return PlainTextResponse("This page is out of date. Go back, reload it and try again.", 403)
 
             def work():
-                db = Database(db_path)
+                db = Database(mode.path)
                 try:
                     out = handler(request, db, form) if request.method == "POST" else handler(request, db)
                     if isinstance(out, tuple):
@@ -98,7 +135,7 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today):
                                             "JOIN cards c ON c.id = b.card_id WHERE r.reason = 'new_sender' AND r.resolved_at IS NULL) + "
                                             "(SELECT count(DISTINCT coalesce(bill_id, source_id)) FROM review_items "
                                             "WHERE reason != 'new_sender' AND resolved_at IS NULL) AS n")["n"]
-                        context |= {"token": token, "open_count": open_count, "today": today(), "warning": warning(db)}
+                        context |= {"token": token, "open_count": open_count, "today": today(), "warning": warning(db), "sample": mode.sample}
                         return templates.TemplateResponse(request, name, context, status_code=status[0] if status else 200)
                     return out
                 finally:
@@ -107,10 +144,12 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today):
         return endpoint
 
     def warning(db):
-        if sample:
+        if mode.sample:
             return None
+        if is_running(db.path.with_suffix(".lock")):
+            return f"Checking email {db.get('progress') or 'now'}. Reload the page to see new bills."
         if db.get("gmail_disconnected"):
-            return "Gmail is disconnected, so new bills will not appear. Connect it again to continue."
+            return "Gmail is disconnected, so new bills will not appear. Open setup from Settings to connect it again."
         last = db.get("last_sync")
         if not last:
             return "Your email has not been fully checked yet, so bills may be missing."
@@ -130,6 +169,8 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today):
     # ---------- pages ----------
     def home(request, db):
         months = [b.month for b in B.load(db)]
+        if setup and not mode.sample and not months and not (setup.files_ready() and setup.gmail_ready() and db.get("last_sync")):
+            return go("/setup")
         return go(f"/month/{max(months, default=today().isoformat()[:7])}")
 
     def month(request, db):
@@ -171,7 +212,7 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today):
     def settings(request, db, error=None):
         last = db.get("last_sync")
         return "settings.html", {
-            "error": error, "last": datetime.fromisoformat(last).astimezone().strftime("%-d %B, %H:%M") if last else None,
+            "error": error, "auto": setup.is_on() if setup and not mode.sample else None, "last": datetime.fromisoformat(last).astimezone().strftime("%-d %B, %H:%M") if last else None,
             "cards": db.all("SELECT c.* FROM cards c ORDER BY c.domain, c.last4"),
             "senders": db.all("SELECT * FROM senders ORDER BY domain")}, 422 if error else 200
 
@@ -236,7 +277,7 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today):
             return missing()
         if not form.get("password"):
             return bill(request, db, "Enter the PDF password.")
-        secret_store.put(f"pdf:{b.domain}:{b.last4}", str(form["password"]))
+        mode.secrets.put(f"pdf:{b.domain}:{b.last4}", str(form["password"]))
         for r in db.all("SELECT DISTINCT r.source_id FROM review_items r JOIN bills b ON b.id = r.bill_id WHERE b.card_id = ? "
                         "AND r.reason = 'pdf_locked' AND r.resolved_at IS NULL", b.card_id):
             db.read_again(r["source_id"])
@@ -255,10 +296,66 @@ def create_app(db_path, port, secret_store, sample=False, today=date.today):
     def erase(request, db, form):
         if str(form.get("confirm", "")).strip().lower() != "delete":
             return settings(request, db, "Type delete to confirm. Nothing was deleted.")
-        erase_everything(db, secret_store)
+        if setup and not mode.sample:
+            setup.turn_off()
+        erase_everything(db, mode.secrets)
         return "message.html", {"title": "Everything was deleted", "text": "Your bills, saved passwords and Gmail login are gone from this computer."}
 
+    # ---------- setup ----------
+    def setup_page(request, db, start_error=None):
+        if not setup or mode.sample:
+            return go("/")
+        stop, warn = setup.problems()
+        running = is_running(db.path.with_suffix(".lock"))
+        busy = setup.downloading or setup.connecting or running
+        return "setup.html", {
+            "setup_page": True, "s": setup, "stop": stop, "warn": warn, "files": setup.files_ready(), "gmail": setup.gmail_ready(),
+            "has_login": setup.has_login(), "on": setup.is_on(), "running": running, "progress": db.get("progress"),
+            "last": db.get("last_sync"), "start_error": start_error, "refresh": 3 if busy else None}, 422 if start_error else 200
+
+    def setup_download(request, db, form):
+        if not setup.problems()[0]:
+            setup.start_download()
+        return go("/setup")
+
+    def setup_gmail(request, db, form):
+        upload = form.get("client")
+        setup.connect_gmail(upload.file.read(20_000) if hasattr(upload, "file") else b"")  # read in memory, never saved
+        return go("/setup")
+
+    def setup_gmail_test(request, db, form):
+        setup.connect_gmail(None)
+        return go("/setup")
+
+    def setup_start(request, db, form):
+        if not (setup.files_ready() and setup.gmail_ready()):
+            return setup_page(request, db, "Finish the steps above first.")
+        if form.get("every"):
+            db.set("check_since", (today() - timedelta(days=90)).isoformat())
+        try:
+            setup.turn_on()
+        except CannotSchedule as e:
+            return setup_page(request, db, f"Automatic checks could not start: {e}.")
+        time.sleep(1.5)  # long enough for the first check to show up on the page
+        return go("/setup")
+
+    def auto(request, db, form):
+        try:
+            setup.turn_on() if form.get("on") == "1" else setup.turn_off()
+        except CannotSchedule as e:
+            return settings(request, db, f"Automatic checks could not start: {e}.")
+        return go("/settings")
+
+    def sample_mode(request, db, form):
+        mode.switch(form.get("on") == "1")
+        return go("/")
+
+    real_only = [
+        Route("/setup/download", page(setup_download), methods=["POST"]), Route("/setup/gmail", page(setup_gmail), methods=["POST"]),
+        Route("/setup/gmail-test", page(setup_gmail_test), methods=["POST"]), Route("/setup/start", page(setup_start), methods=["POST"]),
+        Route("/auto", page(auto), methods=["POST"])] if setup else []
     app = Starlette(routes=[
+        *real_only, Route("/setup", page(setup_page)), Route("/sample", page(sample_mode), methods=["POST"]),
         Route("/", page(home)), Route("/month/{month}", page(month)), Route("/bill/{id:int}", page(bill)),
         Route("/review", page(review)), Route("/settings", page(settings)),
         Route("/month/{month}/paid", page(month_paid), methods=["POST"]),
