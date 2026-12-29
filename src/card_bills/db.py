@@ -155,6 +155,8 @@ class Database:
             if state == "rejected":
                 self.con.execute(f"DELETE FROM bills WHERE id IN ({bills})", (domain,))
                 self.con.execute("DELETE FROM cards WHERE domain = ?", (domain,))
+                self.con.execute("UPDATE processed_emails SET sender = NULL, subject = NULL WHERE lower(sender) LIKE '%@' || ? || '%' "
+                                 "OR lower(sender) LIKE '%.' || ? || '%'", (domain, domain))
             else:
                 self.con.execute(f"UPDATE review_items SET resolved_at = ? WHERE reason = 'new_sender' AND bill_id IN ({bills})",
                                  (now(), domain))

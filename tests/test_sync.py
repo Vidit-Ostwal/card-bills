@@ -300,3 +300,10 @@ def test_invented_total_does_not_hide_the_pdf(db, mail):
     mail.add("m1", "2026-12-02", make_email(BANK, "A", "Statement for card ending 1234 attached", pdf=make_pdf(BODY)))
     sync(db, mail, ScriptedModel({"A": bill(total="0", minimum=None, due=None), "pdf": bill()}))
     assert [b["total_due"] for b in bills(db)] == [50000] and open_reasons(db) == {"new_sender"}
+
+
+def test_rejecting_a_sender_forgets_its_emails(db, mail):
+    mail.add("m1", "2026-12-02", make_email(BANK, "A", BODY))
+    sync(db, mail, ScriptedModel({"A": bill()}))
+    db.decide_sender(db.one("SELECT domain FROM senders")["domain"], "rejected")
+    assert bills(db) == [] and tuple(db.one("SELECT result, sender, subject FROM processed_emails")) == ("bill", None, None)

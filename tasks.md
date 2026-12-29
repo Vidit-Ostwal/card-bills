@@ -154,6 +154,7 @@
 - [ ] 5. Launch
 
   - [ ] 5.1 README, licence, privacy page and issue template
+    - Done: README, MIT licence, privacy page. Left: issue template
     - _Requirements: REQ-8, REQ-9_
     - _Components: COMP-7, COMP-8_
     - _Dependencies: 4.3_
