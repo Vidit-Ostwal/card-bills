@@ -41,4 +41,7 @@ added and the instructions changed. 64 emails: 32 of 32 bills found, no false bi
 rejected). 29 were fully right; b11 was then fixed in code and rechecked with the other PDF samples.
 Still wrong: b13 (several balances), and b02 has no statement date, which only decides its month.
 
+Later the same day, all 64 again with the internet blocked: 32 of 32 found, no false bills, 30 fully right
+(b02 and b13 as above).
+
 Run again: `uv run evals/run.py --show` (needs llama-server, and the model in `models/`)

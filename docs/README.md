@@ -43,7 +43,7 @@ balances. So Card Bills:
 - asks you to confirm each new sender
 
 Do not rely on it as your only reminder to pay. On 64 made-up emails it found all 32 bills, and got
-every detail right on 29 of them. Real emails can be harder. [Full results](model-tests.md)
+every detail right on 30 of them. Real emails can be harder. [Full results](model-tests.md)
 
 ## Privacy
 

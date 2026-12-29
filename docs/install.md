@@ -6,7 +6,7 @@ Needs a Mac with an Apple chip, macOS 14 or later, 8 GB of memory and 4 GB of fr
 curl -LsSf https://raw.githubusercontent.com/Vidit-Ostwal/card-bills/main/install.sh | sh
 ```
 
-This works once the GitHub project is public. From a copy of the project folder, run `./install.sh`.
+From a copy of the project folder, run `./install.sh`.
 
 It installs into your home folder only, without a password, then opens the setup page in your browser.
 The page checks your Mac, downloads the model, connects Gmail ([details](gmail-setup.md)) and finds
